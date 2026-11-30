@@ -47,7 +47,7 @@ La plantilla es pública: ningún archivo puede llevar datos de una persona real
    python3 -I herramientas/auditar_terminos.py .scratch/convertir-en-plantilla/terminos.txt . --excluir .scratch
    ```
 
-   El formato de la lista, las excepciones (`!frase`), cómo busca y sus códigos de salida están en el docstring del script. Quien contribuya sin esa lista puede auditar con una propia. La plantilla es de México, así que los nombres del país, sus estados, municipios y ciudades no van en la lista: la plantilla los nombra, por ejemplo en la tabla de metrópolis (ADR 0014).
+   El formato de la lista, las excepciones (`!frase`), cómo busca y sus códigos de salida están en el docstring del script. Quien contribuya sin esa lista puede auditar con una propia. La plantilla es de México, así que sus datos públicos no van en la lista: el país, sus estados, municipios, ciudades y colonias, su moneda, sus leyes, sus instituciones públicas y sus tablas oficiales (ADR 0016). Sí van los que identifican al mantenedor por su trayectoria, aunque sean de México, como sus empleadores y sus escuelas.
 2. **Binarios:** la auditoría no los lee; los avisa en stderr. Revisa aparte sus metadatos (autor, rutas de la máquina) antes de publicarlos.
 3. **Formato:** `markdownlint-cli2` sin argumentos revisa todo el repo según `.markdownlint-cli2.jsonc` y debe dar cero advertencias.
 4. **Correo:** los commits usan el correo noreply de GitHub, configurado en `user.email` local. Revísalo antes de un push con `git log --format='%an <%ae> | %cn <%ce>'`.
