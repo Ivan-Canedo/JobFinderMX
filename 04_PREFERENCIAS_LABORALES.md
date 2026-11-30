@@ -1,6 +1,6 @@
 # 04 — Preferencias laborales
 
-**Versión:** 1.5 — 2026-11-29 — Paquete actual (PREF-PAQUETE): concepto fiscal de cada componente, con su lista cerrada, que decide su parte exenta del ISR y lo que cuenta para la cuota obrera del IMSS.
+**Versión:** 1.6 — 2026-11-29 — Paquete actual (PREF-PAQUETE): tipos de componente (especie, reembolso, variable, temporal, de ley y descuento), cuánto cuenta cada uno y la antigüedad para las vacaciones de ley.
 **Estado:** plantilla sin llenar. Lo llena el paso 4 de `/configurar` (Preferencias) con las respuestas del titular; el bloque de PREF-UBICACION no trae valores.
 
 ## PREF-USO — Interpretación
@@ -269,14 +269,28 @@ La compensación completa que recibe hoy el titular, componente por componente. 
 
 | Campo | Qué lleva |
 | --- | --- |
-| `nombre` | Cómo lo llama el titular o su recibo de nómina, como «Sueldo base» o «Bono anual garantizado». No se repite en el paquete |
-| `base` | `true` solo en el sueldo base, que es mensual; los demás componentes no llevan el campo. La base equivalente mueve solo este componente de la oferta (08/EVAL-OFERTA) |
-| `tipo` | `"efectivo"`: dinero que se paga siempre, sin depender de metas ni resultados |
-| `concepto` | Su concepto fiscal, de la lista de abajo, como lo llame el recibo de nómina o la oferta. Decide qué parte paga ISR y qué parte cuenta para la cuota del IMSS; ni el titular ni el agente escriben la parte exenta |
-| `periodicidad` | `"mensual"` o `"anual"`. Un efectivo anual es garantizado, como un bono fijo que se paga cada año |
-| `monto` | Lo que se paga en cada periodo, en bruto, en cifras con punto decimal, sin comas ni signos. `"pendiente"` si el titular todavía no lo sabe en bruto: un sueldo que solo conoce en neto queda pendiente hasta tener su recibo de nómina |
+| `nombre` | Cómo lo llama el titular o su recibo de nómina, como «Sueldo base» o «Bono anual garantizado». No se repite en el paquete. El mismo componente lleva el mismo nombre en el paquete actual y en la oferta |
+| `base` | `true` solo en el sueldo base, que es un efectivo mensual; los demás componentes no llevan el campo. La base equivalente mueve solo este componente de la oferta (08/EVAL-OFERTA) |
+| `tipo` | Uno de la tabla de tipos de abajo |
+| `concepto` | Su concepto fiscal, de la lista de abajo, como lo llame el recibo de nómina o la oferta. Decide qué parte paga ISR y qué parte cuenta para la cuota del IMSS; ni el titular ni el agente escriben la parte exenta. Un temporal y un descuento no lo llevan |
+| `periodicidad` | `"mensual"` o `"anual"`; un temporal puede ser también `"unica"`, un solo pago, y uno de ley es siempre `"anual"` |
+| `monto` | Lo que se paga en cada periodo, en bruto, en cifras con punto decimal, sin comas ni signos. `"pendiente"` si el titular todavía no lo sabe en bruto: un sueldo que solo conoce en neto queda pendiente hasta tener su recibo de nómina. Un variable lleva su monto típico, y uno de ley puede llevar `"ley"` (ver la tabla de tipos) |
 | `moneda` | `"MXN"` |
 | `fuente` | La declaración del titular, `PREF-U##` (PREF-FUENTES), con el recibo de nómina si lo dio |
+| `duracion` | Solo en un temporal: cuánto dura, con las palabras del titular, como «12 meses» o «al firmar» |
+| `cuenta` | Opcional: cuánto cuenta, si no es su valor por defecto. Un objeto con `porcentaje` (de 0 a 100), `motivo` y `fuente`, que cita la declaración del titular (`PREF-U##`). Un temporal y un descuento no lo llevan |
+
+**Tipos de componente:** el tipo decide cuánto cuenta por defecto y en qué escenario entra. El escenario conservador cuenta los variables en 0; el de referencia, en su monto típico (08/EVAL-OFERTA). «Cuánto cuenta» es la parte del monto, de 0 a 100 %, que el titular de verdad recibe o usa, y es la que suma al neto. El ISR y la cuota del IMSS se calculan sobre lo que paga la empresa: en un reembolso, solo la parte que se usa; en los demás tipos, el monto completo, aunque el titular le dé menos valor.
+
+| Tipo | Qué es | Cuánto cuenta por defecto |
+| --- | --- | --- |
+| `efectivo` | Dinero que se paga siempre, sin depender de metas ni resultados. Uno anual es garantizado, como un bono fijo que se paga cada año | 100 % |
+| `especie` | Un bien o servicio que paga la empresa, como el comedor o un automóvil, por lo que costaría comprarlo | 100 % |
+| `reembolso` | Lo que la empresa paga solo si el titular gasta, como colegiaturas o gastos médicos | Sin valor por defecto: hasta que el titular diga cuánto usaría, queda por decidir |
+| `variable` | Un pago que depende de metas o resultados, como un bono de desempeño, comisiones o la PTU, que es siempre variable. Su monto es el típico: el promedio que cobró los últimos años, con su fuente, en una sola cifra. Sin él, va `"pendiente"` | 100 % del monto típico |
+| `temporal` | Un pago que no se repite cada año, como un bono de firma o de retención. Va aparte, fuera de los totales, con su monto y su duración | No aplica |
+| `de_ley` | El aguinaldo o la prima vacacional (su `concepto`). Con `"monto": "ley"`, la calculadora usa el mínimo de ley sobre el sueldo base: 15 días de aguinaldo, o el 25 % de los días de vacaciones que da la antigüedad (`antiguedad_años`). Si es mayor, lleva la cifra | 100 % |
+| `descuento` | Lo que la empresa le cobra al titular, como la cuota sindical o su parte del comedor o del transporte. Se resta del neto, después del ISR. La aportación del titular al fondo de ahorro no es un descuento: es su dinero y le regresa | Siempre 100 %, aunque no use lo que se le cobra; no se cambia |
 
 **Conceptos fiscales:** la lista es cerrada; un concepto que no está aquí detiene la calculadora. Los topes se miden en UMA (Unidad de Medida y Actualización, el valor oficial que usan las leyes para fijar montos) y, con sus fuentes, están en `herramientas/fiscal_mx.json`. La cuota obrera del IMSS es la parte de las cuotas del Seguro Social que se descuenta al trabajador; se calcula sobre el salario base de cotización, que es el sueldo diario más la parte diaria de las prestaciones que la ley suma.
 
@@ -297,9 +311,11 @@ La compensación completa que recibe hoy el titular, componente por componente. 
 
 **Reglas del bloque:**
 
-- Un solo componente lleva `"base": true`, es mensual y su concepto es `sueldo`.
+- Un solo componente lleva `"base": true`, es un efectivo mensual y su concepto es `sueldo`.
 - Los montos van siempre en bruto: la calculadora no hace la cuenta de neto a bruto.
-- Cada componente lleva todos los campos de la tabla, y solo esos.
+- Cada componente lleva los campos de su tipo, y solo esos.
+- El aguinaldo y la prima vacacional van siempre, aunque sean de ley: la calculadora cuenta los de ley en una oferta que no los menciona, y avisa si faltan aquí.
+- Si la prima vacacional es de ley (`"monto": "ley"`), el bloque lleva junto a `"componentes"` el campo `"antiguedad_años"`: los años de servicio cumplidos en el empleo actual, que declare el titular, como un entero. Menos de un año cuenta como el primero.
 
 **Excepción a «Cómo comparar»:** la calculadora compara una oferta contra este paquete en neto, con el ISR anual y la cuota obrera del IMSS calculados con la ley vigente en México (ADR 0015). Lleva cada lado de bruto a neto, que «Cómo comparar» no permite. La excepción vale solo para ofertas: las vacantes se comparan como dice arriba.
 

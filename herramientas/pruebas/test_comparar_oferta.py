@@ -27,7 +27,8 @@ FUENTES_OFICIALES = r"^https://(www\.inegi\.org\.mx|dof\.gob\.mx|www\.diputados\
 # Tabla fiscal ficticia: 10 % hasta 100,000 al año y 20 % sobre el excedente; subsidio de 100 al mes (10 % de una
 # UMA mensual de 1,000) si el ingreso gravado mensual no pasa de 5,000. La UMA diaria (100) y la anual (36,500) no
 # guardan la relación de la real con la mensual: son números redondos para calcular a mano los topes. Las cuotas
-# obreras del IMSS están vacías, para que las demás pruebas no las sumen; TABLA_CON_IMSS las trae.
+# obreras del IMSS están vacías y las prestaciones de ley valen 0 días, para que las demás pruebas no las sumen;
+# TABLA_CON_IMSS y TABLA_CON_LEY las traen.
 TABLA_FISCAL = {
     "año": ESTE_AÑO,
     "fuente": "Tabla ficticia para las pruebas (datos sintéticos)",
@@ -62,6 +63,10 @@ TABLA_FISCAL = {
                               "minimo_uma_anual": 1},
     "imss_obrero": {"fuente": "Ficticia", "url": "https://example.com/imss", "dias_por_mes": 30, "dias_del_año": 365,
                     "tope_sbc_uma_diarias": 25, "cuotas": []},
+    "prestaciones_ley": {"fuente": "Ficticia", "url": "https://example.com/lft", "dias_por_mes": 30,
+                         "aguinaldo_dias": 0, "prima_vacacional_porcentaje": 0, "vacaciones": [
+                             {"desde_año": 1, "dias": 12}, {"desde_año": 2, "dias": 14},
+                             {"desde_año": 3, "dias": 16}, {"desde_año": 6, "dias": 22}]},
 }
 
 # Cuotas obreras ficticias: 2 % del salario base de cotización y 1 % de lo que pasa de 3 UMA diarias (300); el salario
@@ -69,6 +74,11 @@ TABLA_FISCAL = {
 TABLA_CON_IMSS = {**TABLA_FISCAL, "imss_obrero": {**TABLA_FISCAL["imss_obrero"], "cuotas": [
     {"rama": "Ficticia fija", "porcentaje": 2, "fuente": "Ficticia"},
     {"rama": "Ficticia excedente", "porcentaje": 1, "sobre_excedente_uma_diarias": 3, "fuente": "Ficticia"}]}}
+
+# Prestaciones de ley ficticias: aguinaldo de 15 días y prima vacacional del 25 %; con un sueldo base de 30,000 al
+# mes (1,000 al día), el aguinaldo es 15,000 y la prima del primer año (12 días), 3,000
+TABLA_CON_LEY = {**TABLA_FISCAL, "prestaciones_ley": {**TABLA_FISCAL["prestaciones_ley"], "aguinaldo_dias": 15,
+                                                      "prima_vacacional_porcentaje": 25}}
 
 LECTOR_CP1252 = """import runpy, sys
 for flujo in (sys.stdout, sys.stderr):
@@ -87,9 +97,29 @@ def componente(nombre, monto, periodicidad="mensual", base=False, fuente="Dato s
     return c
 
 
-def paquete(base, *otros):
+def paquete(base, *otros, **claves):
     """Un paquete (el bloque de 04 o la oferta): el sueldo base mensual y otros componentes."""
-    return {"componentes": [componente("Sueldo base", base, base=True), *otros]}
+    return {"componentes": [componente("Sueldo base", base, base=True), *otros], **claves}
+
+
+def de_ley(concepto, monto="ley", nombre=None):
+    return {"nombre": nombre or {"aguinaldo": "Aguinaldo", "prima_vacacional": "Prima vacacional"}[concepto],
+            "tipo": "de_ley", "concepto": concepto, "periodicidad": "anual", "monto": monto, "moneda": "MXN",
+            "fuente": "Dato sintético de prueba"}
+
+
+def un_actual(base, *otros):
+    """Un paquete actual con el aguinaldo y la prima vacacional de ley, que no avisa que le faltan."""
+    return paquete(base, *otros, de_ley("aguinaldo"), de_ley("prima_vacacional"), antiguedad_años=1)
+
+
+def una_oferta(base, *otros):
+    """Una oferta sin nada por preguntar: el aguinaldo y la prima vacacional confirmados de ley y sin descuentos."""
+    return paquete(base, *otros, de_ley("aguinaldo"), de_ley("prima_vacacional"), sin_descuentos=True)
+
+
+def textos(pendientes):
+    return [p["texto"] for p in pendientes]
 
 
 def modulo_04(bloque):
@@ -147,19 +177,19 @@ class Totales(CopiaFicticia):
         # Actual: 10,000 al mes + 30,000 al año = 150,000; ISR 10,000 + 20 % de 50,000 = 20,000; neto 130,000.
         # Oferta: 12,000 al mes = 144,000; ISR 10,000 + 20 % de 44,000 = 18,800; neto 125,200.
         actual = paquete(10000, componente("Bono anual garantizado", 30000, "anual"))
-        res, resumen = self.resultado(actual, paquete(12000))
-        self.assertEqual(res["actual"]["bruto_anual"], 150000)
-        self.assertEqual(res["actual"]["isr_anual"], 20000)
-        self.assertEqual(res["actual"]["neto_anual"], 130000)
-        self.assertEqual(res["actual"]["neto_mensual"], 10833.33)
-        self.assertEqual(res["oferta"]["isr_anual"], 18800)
-        self.assertEqual(res["oferta"]["neto_anual"], 125200)
-        self.assertEqual(res["oferta"]["neto_mensual"], 10433.33)
+        res, resumen = self.resultado(actual, una_oferta(12000))
+        self.assertEqual(res["actual"]["conservador"]["bruto_anual"], 150000)
+        self.assertEqual(res["actual"]["conservador"]["isr_anual"], 20000)
+        self.assertEqual(res["actual"]["conservador"]["neto_anual"], 130000)
+        self.assertEqual(res["actual"]["conservador"]["neto_mensual"], 10833.33)
+        self.assertEqual(res["oferta"]["conservador"]["isr_anual"], 18800)
+        self.assertEqual(res["oferta"]["conservador"]["neto_anual"], 125200)
+        self.assertEqual(res["oferta"]["conservador"]["neto_mensual"], 10433.33)
         # (125,200 - 130,000) / 130,000
-        self.assertEqual(res["diferencia_porcentaje"], -3.69)
+        self.assertEqual(res["diferencia_porcentaje"]["conservador"], -3.69)
         # 0.8 x 12B + 10,000 = 130,000 → B = 12,500
         self.assertEqual(res["base_equivalente"], 12500)
-        self.assertEqual(res["pendientes"], [])
+        self.assertEqual((res["por_preguntar"], res["por_decidir"]), ([], []))
         self.assertIn("-3.69 %", resumen)
         self.assertIn("$12,500.00", resumen)
         self.assertIn("$10,833.33", resumen)
@@ -168,28 +198,28 @@ class Totales(CopiaFicticia):
         # Oferta: 8,000 al mes + 20,000 al año; para igualar 130,000 de neto: 0.8 (12B + 20,000) + 10,000 = 130,000
         # → 12B = 130,000 → B = 10,833.333..., redondeada hacia arriba al centavo
         actual = paquete(10000, componente("Bono anual garantizado", 30000, "anual"))
-        oferta = paquete(8000, componente("Bono anual garantizado", 20000, "anual"))
+        oferta = una_oferta(8000, componente("Bono anual garantizado", 20000, "anual"))
         res, _ = self.resultado(actual, oferta)
         self.assertEqual(res["base_equivalente"], 10833.34)
 
     def test_el_subsidio_se_resta_del_isr_sin_dejarlo_negativo(self):
         # 4,000 al mes = 48,000: ISR 4,800 - subsidio 1,200 = 3,600. 500 al mes = 6,000: ISR 600 - 1,200 → 0
-        res, _ = self.resultado(paquete(4000), paquete(500))
-        self.assertEqual(res["actual"]["subsidio_anual"], 1200)
-        self.assertEqual(res["actual"]["isr_anual"], 3600)
-        self.assertEqual(res["actual"]["neto_anual"], 44400)
-        self.assertEqual(res["oferta"]["isr_anual"], 0)
-        self.assertEqual(res["oferta"]["neto_anual"], 6000)
+        res, _ = self.resultado(paquete(4000), una_oferta(500))
+        self.assertEqual(res["actual"]["conservador"]["subsidio_anual"], 1200)
+        self.assertEqual(res["actual"]["conservador"]["isr_anual"], 3600)
+        self.assertEqual(res["actual"]["conservador"]["neto_anual"], 44400)
+        self.assertEqual(res["oferta"]["conservador"]["isr_anual"], 0)
+        self.assertEqual(res["oferta"]["conservador"]["neto_anual"], 6000)
 
     def test_la_base_equivalente_no_cae_en_el_precipicio_del_subsidio(self):
         # Actual: 5,000 al mes = 60,000; ISR 6,000 - 1,200 = 4,800; neto 55,200. Con 5,000.01 la oferta pierde el
         # subsidio y su neto baja; la base mínima que iguala el neto es la de la zona con subsidio: 0.9 x 12B + 1,200
         # = 55,200 → B = 5,000
-        res, _ = self.resultado(paquete(5000), paquete(4000))
+        res, _ = self.resultado(paquete(5000), una_oferta(4000))
         self.assertEqual(res["base_equivalente"], 5000)
         # Actual: 5,500 al mes = 66,000; ISR 6,600; neto 59,400. Ninguna base con subsidio llega (el máximo es
         # 55,200): 0.9 x 12B = 59,400 → B = 5,500
-        res, _ = self.resultado(paquete(5500), paquete(4000))
+        res, _ = self.resultado(paquete(5500), una_oferta(4000))
         self.assertEqual(res["base_equivalente"], 5500)
 
 
@@ -197,23 +227,23 @@ class SubsidioPorMes(CopiaFicticia):
     def test_un_pago_anual_solo_quita_el_subsidio_del_mes_en_que_se_paga(self):
         # 4,000 al mes + 2,000 al año: el mes del pago anual (6,000) pasa del límite de 5,000 y los otros 11 no.
         # 50,000 al año: ISR 5,000 - 11 x 100 = 3,900
-        res, _ = self.resultado(paquete(4000, componente("Bono anual garantizado", 2000, "anual")), paquete(4000))
-        self.assertEqual(res["actual"]["subsidio_anual"], 1100)
-        self.assertEqual(res["actual"]["isr_anual"], 3900)
+        res, _ = self.resultado(paquete(4000, componente("Bono anual garantizado", 2000, "anual")), una_oferta(4000))
+        self.assertEqual(res["actual"]["conservador"]["subsidio_anual"], 1100)
+        self.assertEqual(res["actual"]["conservador"]["isr_anual"], 3900)
 
     def test_la_base_equivalente_cruza_los_dos_precipicios(self):
         # Actual: 5,000 al mes, 12 meses con subsidio: neto 55,200. Oferta: B al mes + 500 al año.
         # Con B hasta 4,500, 12 meses: 10.8B + 1,650, que llega a 50,250. Hasta 5,000, 11 meses: 10.8B + 1,550 =
         # 55,200 → B = 4,967.5925..., redondeada hacia arriba al centavo
-        oferta = paquete(4000, componente("Bono anual garantizado", 500, "anual"))
+        oferta = una_oferta(4000, componente("Bono anual garantizado", 500, "anual"))
         res, _ = self.resultado(paquete(5000), oferta)
         self.assertEqual(res["base_equivalente"], 4967.60)
 
 
 class NetoActualEnCero(CopiaFicticia):
     def test_sin_porcentaje_y_sin_llamarlo_pendiente(self):
-        res, resumen = self.resultado(paquete(0), paquete(1000))
-        self.assertIsNone(res["diferencia_porcentaje"])
+        res, resumen = self.resultado(paquete(0), una_oferta(1000))
+        self.assertIsNone(res["diferencia_porcentaje"]["conservador"])
         self.assertEqual(res["base_equivalente"], 0)
         self.assertIn("el neto del paquete actual es $0.00", resumen)
         self.assertNotIn("pendiente", resumen)
@@ -221,30 +251,32 @@ class NetoActualEnCero(CopiaFicticia):
 
 class Pendientes(CopiaFicticia):
     def test_un_monto_pendiente_de_la_oferta_no_se_toma_como_cero(self):
-        oferta = paquete(12000, componente("Bono anual garantizado", "pendiente", "anual"))
+        oferta = una_oferta(12000, componente("Bono anual garantizado", "pendiente", "anual"))
         res, resumen = self.resultado(paquete(10000), oferta, codigo=1)
-        self.assertIsNone(res["oferta"]["neto_anual"])
-        self.assertIsNone(res["oferta"]["neto_mensual"])
-        self.assertIsNone(res["diferencia_porcentaje"])
+        self.assertIsNone(res["oferta"]["conservador"]["neto_anual"])
+        self.assertIsNone(res["oferta"]["conservador"]["neto_mensual"])
+        self.assertIsNone(res["diferencia_porcentaje"]["conservador"])
         self.assertIsNone(res["base_equivalente"])
-        self.assertEqual(res["actual"]["neto_anual"], 106000)
-        self.assertEqual(res["pendientes"], ["Oferta: Bono anual garantizado"])
+        self.assertEqual(res["actual"]["conservador"]["neto_anual"], 106000)
+        self.assertEqual(textos(res["por_preguntar"]), ["Oferta, «Bono anual garantizado»: su monto en bruto"])
+        self.assertEqual(res["por_decidir"], [])
         self.assertIn("Bono anual garantizado", resumen)
 
     def test_con_el_sueldo_base_de_la_oferta_pendiente_sigue_dando_la_base_equivalente(self):
-        res, _ = self.resultado(paquete(10000), paquete("pendiente"), codigo=1)
-        self.assertIsNone(res["diferencia_porcentaje"])
+        res, _ = self.resultado(paquete(10000), una_oferta("pendiente"), codigo=1)
+        self.assertIsNone(res["diferencia_porcentaje"]["conservador"])
         # Actual: 120,000; ISR 14,000; neto 106,000 = 0.8 x 12B + 10,000 → B = 10,000
         self.assertEqual(res["base_equivalente"], 10000)
-        self.assertEqual(res["pendientes"], ["Oferta: Sueldo base"])
+        self.assertEqual(textos(res["por_preguntar"]), ["Oferta, «Sueldo base»: su monto en bruto"])
 
     def test_un_monto_pendiente_del_paquete_actual(self):
         actual = paquete(10000, componente("Bono anual garantizado", "pendiente", "anual"))
-        res, _ = self.resultado(actual, paquete(12000), codigo=1)
-        self.assertIsNone(res["actual"]["neto_anual"])
+        res, _ = self.resultado(actual, una_oferta(12000), codigo=1)
+        self.assertIsNone(res["actual"]["conservador"]["neto_anual"])
         self.assertIsNone(res["base_equivalente"])
-        self.assertEqual(res["oferta"]["neto_anual"], 125200)
-        self.assertEqual(res["pendientes"], ["Paquete actual: Bono anual garantizado"])
+        self.assertEqual(res["oferta"]["conservador"]["neto_anual"], 125200)
+        self.assertEqual(textos(res["por_decidir"]), ["Paquete actual, «Bono anual garantizado»: su monto en bruto"])
+        self.assertEqual(res["por_preguntar"], [])
 
 
 class NoCalcula(CopiaFicticia):
@@ -269,7 +301,7 @@ class NoCalcula(CopiaFicticia):
             "sin sueldo base": {"componentes": [componente("Bono", 1000, "anual")]},
             "dos sueldos base": paquete(1000, componente("Otro", 1000, base=True)),
             "base anual": {"componentes": [componente("Sueldo base", 1000, "anual", base=True)]},
-            "tipo desconocido": paquete(1000, {**componente("Vales", 500), "tipo": "especie"}),
+            "tipo desconocido": paquete(1000, {**componente("Vales", 500), "tipo": "bono_magico"}),
             "periodicidad desconocida": paquete(1000, componente("Bono", 500, "quincenal")),
             "monto negativo": paquete(1000, componente("Bono", -1, "anual")),
             "monto en texto": paquete(1000, componente("Bono", "mil", "anual")),
@@ -344,8 +376,9 @@ def con_concepto(nombre, monto, concepto, periodicidad="mensual"):
     return componente(nombre, monto, periodicidad, concepto=concepto)
 
 
-def por_nombre(lado):
-    return {c["nombre"]: c for c in lado["componentes"]}
+def por_nombre(lado, escenario="conservador"):
+    """Los componentes de un escenario del lado, por su nombre."""
+    return {c["nombre"]: c for c in lado[escenario]["componentes"]}
 
 
 class Exenciones(CopiaFicticia):
@@ -353,35 +386,35 @@ class Exenciones(CopiaFicticia):
         # Actual: 10,000 al mes + aguinaldo de 2,000, exento (tope 3,000): gravado 120,000; ISR 14,000; neto 108,000.
         # Oferta: lo mismo, pero el pago anual es sueldo: gravado 122,000; ISR 14,400; neto 107,600
         actual = paquete(10000, con_concepto("Aguinaldo", 2000, "aguinaldo", "anual"))
-        oferta = paquete(10000, componente("Pago anual", 2000, "anual"))
+        oferta = una_oferta(10000, componente("Pago anual", 2000, "anual"))
         res, _ = self.resultado(actual, oferta)
         aguinaldo = por_nombre(res["actual"])["Aguinaldo"]
         self.assertEqual((aguinaldo["exento_anual"], aguinaldo["gravado_anual"]), (2000, 0))
-        self.assertEqual(res["actual"]["gravado_anual"], 120000)
-        self.assertEqual(res["actual"]["neto_anual"], 108000)
-        self.assertEqual(res["oferta"]["neto_anual"], 107600)
+        self.assertEqual(res["actual"]["conservador"]["gravado_anual"], 120000)
+        self.assertEqual(res["actual"]["conservador"]["neto_anual"], 108000)
+        self.assertEqual(res["oferta"]["conservador"]["neto_anual"], 107600)
 
     def test_un_aguinaldo_sobre_su_tope_paga_isr_por_el_excedente(self):
         # Aguinaldo de 5,000: exento 3,000, gravado 2,000; gravado 122,000; ISR 14,400; neto 125,000 - 14,400
-        res, _ = self.resultado(paquete(10000, con_concepto("Aguinaldo", 5000, "aguinaldo", "anual")), paquete(10000))
+        res, _ = self.resultado(paquete(10000, con_concepto("Aguinaldo", 5000, "aguinaldo", "anual")), una_oferta(10000))
         aguinaldo = por_nombre(res["actual"])["Aguinaldo"]
         self.assertEqual((aguinaldo["exento_anual"], aguinaldo["gravado_anual"]), (3000, 2000))
-        self.assertEqual(res["actual"]["exento_anual"], 3000)
-        self.assertEqual(res["actual"]["neto_anual"], 110600)
+        self.assertEqual(res["actual"]["conservador"]["exento_anual"], 3000)
+        self.assertEqual(res["actual"]["conservador"]["neto_anual"], 110600)
 
     def test_el_tope_es_de_cada_concepto_y_no_de_cada_componente(self):
-        # Dos pagos de prima vacacional de 1,000 comparten el tope de 1,500: 750 exentos cada uno. PTU de 4,000:
-        # 1,500 exentos y 2,500 gravados
+        # Dos pagos de prima vacacional de 1,000 comparten el tope de 1,500: 750 exentos cada uno. PTU de 4,000, en
+        # el escenario de referencia: 1,500 exentos y 2,500 gravados
         actual = paquete(10000, con_concepto("Prima de verano", 1000, "prima_vacacional", "anual"),
                          con_concepto("Prima de invierno", 1000, "prima_vacacional", "anual"),
-                         con_concepto("PTU", 4000, "ptu", "anual"))
-        res, _ = self.resultado(actual, paquete(10000))
-        c = por_nombre(res["actual"])
+                         {**con_concepto("PTU", 4000, "ptu", "anual"), "tipo": "variable"})
+        res, _ = self.resultado(actual, una_oferta(10000))
+        c = por_nombre(res["actual"], "referencia")
         self.assertEqual(c["Prima de verano"]["exento_anual"], 750)
         self.assertEqual(c["Prima de invierno"]["exento_anual"], 750)
         self.assertEqual((c["PTU"]["exento_anual"], c["PTU"]["gravado_anual"]), (1500, 2500))
         # Gravado: 120,000 + 500 + 2,500 = 123,000; ISR 14,600; neto 126,000 - 14,600
-        self.assertEqual(res["actual"]["neto_anual"], 111400)
+        self.assertEqual(res["actual"]["referencia"]["neto_anual"], 111400)
 
     def test_el_fondo_de_ahorro_se_exenta_hasta_el_13_por_ciento_del_sueldo_y_su_tope_en_uma(self):
         casos = {
@@ -394,17 +427,17 @@ class Exenciones(CopiaFicticia):
         for caso, (base, fondo, exento, gravado) in casos.items():
             with self.subTest(caso):
                 res, _ = self.resultado(paquete(base, con_concepto("Fondo de ahorro", fondo, "fondo_ahorro")),
-                                        paquete(base))
+                                        una_oferta(base))
                 f = por_nombre(res["actual"])["Fondo de ahorro"]
                 self.assertEqual((f["exento_anual"], f["gravado_anual"]), (exento, gravado))
 
     def test_unos_vales_dejan_mas_neto_que_el_mismo_monto_en_sueldo(self):
         # Actual: 12,000 al mes = 144,000; ISR 18,800; neto 125,200. Oferta: 10,000 + vales de 2,000, exentos:
         # gravado 120,000; ISR 14,000; neto 130,000; diferencia 4,800 / 125,200
-        oferta = paquete(10000, con_concepto("Vales de despensa", 2000, "vales_despensa"))
+        oferta = una_oferta(10000, con_concepto("Vales de despensa", 2000, "vales_despensa"))
         res, _ = self.resultado(paquete(12000), oferta)
-        self.assertEqual(res["oferta"]["neto_anual"], 130000)
-        self.assertEqual(res["diferencia_porcentaje"], 3.83)
+        self.assertEqual(res["oferta"]["conservador"]["neto_anual"], 130000)
+        self.assertEqual(res["diferencia_porcentaje"]["conservador"], 3.83)
         # 12B + 24,000 - (10,000 + 0.2 (12B - 100,000)) = 125,200 → 9.6B = 91,200 → B = 9,500
         self.assertEqual(res["base_equivalente"], 9500)
 
@@ -412,30 +445,30 @@ class Exenciones(CopiaFicticia):
 class TopeDePrevisionSocial(CopiaFicticia):
     def test_bajo_el_tope_toda_la_prevision_social_queda_exenta(self):
         # 120,000 + 24,000 = 144,000, bajo 7 UMA anuales (255,500)
-        res, _ = self.resultado(paquete(10000, con_concepto("Vales", 2000, "vales_despensa")), paquete(10000))
+        res, _ = self.resultado(paquete(10000, con_concepto("Vales", 2000, "vales_despensa")), una_oferta(10000))
         self.assertEqual(por_nombre(res["actual"])["Vales"]["exento_anual"], 24000)
 
     def test_sobre_el_tope_solo_queda_exenta_una_uma_anual(self):
         # Sueldo 240,000 + vales 60,000 = 300,000 > 255,500: exento el mayor de 36,500 y 255,500 - 240,000, que es
         # 36,500. Gravado 240,000 + 23,500 = 263,500; ISR 10,000 + 0.2 x 163,500 = 42,700; neto 257,300
-        res, _ = self.resultado(paquete(20000, con_concepto("Vales", 5000, "vales_despensa")), paquete(20000))
+        res, _ = self.resultado(paquete(20000, con_concepto("Vales", 5000, "vales_despensa")), una_oferta(20000))
         vales = por_nombre(res["actual"])["Vales"]
         self.assertEqual((vales["exento_anual"], vales["gravado_anual"]), (36500, 23500))
-        self.assertEqual(res["actual"]["neto_anual"], 257300)
+        self.assertEqual(res["actual"]["conservador"]["neto_anual"], 257300)
 
     def test_el_limite_no_deja_la_suma_bajo_siete_uma_anuales(self):
         # Sueldo 180,000 + vales 96,000 = 276,000 > 255,500: exento 255,500 - 180,000 = 75,500, más que una UMA anual
-        res, _ = self.resultado(paquete(15000, con_concepto("Vales", 8000, "vales_despensa")), paquete(15000))
+        res, _ = self.resultado(paquete(15000, con_concepto("Vales", 8000, "vales_despensa")), una_oferta(15000))
         self.assertEqual(por_nombre(res["actual"])["Vales"]["exento_anual"], 75500)
         # Gravado 180,000 + 20,500 = 200,500; ISR 10,000 + 0.2 x 100,500 = 30,100; neto 276,000 - 30,100
-        self.assertEqual(res["actual"]["neto_anual"], 245900)
+        self.assertEqual(res["actual"]["conservador"]["neto_anual"], 245900)
 
     def test_el_tope_se_reparte_entre_los_conceptos_de_prevision_social(self):
         # Vales 60,000 y otra previsión social 60,000 sobre 240,000: el exento de 255,500 - 240,000 = 15,500 sería
         # menor que una UMA anual, así que quedan 36,500, mitad y mitad
         actual = paquete(20000, con_concepto("Vales", 5000, "vales_despensa"),
                          con_concepto("Ayuda deportiva", 5000, "prevision_social"))
-        res, _ = self.resultado(actual, paquete(20000))
+        res, _ = self.resultado(actual, una_oferta(20000))
         c = por_nombre(res["actual"])
         self.assertEqual(c["Vales"]["exento_anual"], 18250)
         self.assertEqual(c["Ayuda deportiva"]["exento_anual"], 18250)
@@ -444,7 +477,7 @@ class TopeDePrevisionSocial(CopiaFicticia):
         # Actual: 25,000 al mes = 300,000; ISR 50,000; neto 250,000. Oferta: B + vales de 60,000 al año; con 12B de
         # 219,000 o más solo quedan exentos 36,500: gravado 12B + 23,500; ISR 2.4B - 5,300; neto 9.6B + 65,300 =
         # 250,000 → B = 19,239.583..., redondeada hacia arriba al centavo
-        res, _ = self.resultado(paquete(25000), paquete(18000, con_concepto("Vales", 5000, "vales_despensa")))
+        res, _ = self.resultado(paquete(25000), una_oferta(18000, con_concepto("Vales", 5000, "vales_despensa")))
         self.assertEqual(res["base_equivalente"], 19239.59)
 
     def test_el_reembolso_medico_y_el_fondo_de_ahorro_no_entran_en_el_tope(self):
@@ -452,9 +485,9 @@ class TopeDePrevisionSocial(CopiaFicticia):
         # ISR 10,000 + 0.2 x 200,000 = 50,000; neto 372,000 - 50,000
         actual = paquete(25000, con_concepto("Reembolso médico", 5000, "reembolso_medico"),
                          con_concepto("Fondo de ahorro", 1000, "fondo_ahorro"))
-        res, _ = self.resultado(actual, paquete(25000))
-        self.assertEqual(res["actual"]["exento_anual"], 72000)
-        self.assertEqual(res["actual"]["neto_anual"], 322000)
+        res, _ = self.resultado(actual, una_oferta(25000))
+        self.assertEqual(res["actual"]["conservador"]["exento_anual"], 72000)
+        self.assertEqual(res["actual"]["conservador"]["neto_anual"], 322000)
 
 
 class CuotaObreraDelImss(CopiaFicticia):
@@ -465,10 +498,10 @@ class CuotaObreraDelImss(CopiaFicticia):
     def test_el_neto_descuenta_la_cuota_obrera(self):
         # 6,000 al mes: 200 al día de salario base de cotización, bajo 3 UMA: 365 x 200 x 2 % = 1,460.
         # Gravado 72,000; ISR 7,200 (sin subsidio: el mes pasa de 5,000); neto 72,000 - 7,200 - 1,460
-        res, resumen = self.resultado(paquete(6000), paquete(6000))
-        self.assertEqual(res["actual"]["sbc_diario"], 200)
-        self.assertEqual(res["actual"]["imss_obrero_anual"], 1460)
-        self.assertEqual(res["actual"]["neto_anual"], 63340)
+        res, resumen = self.resultado(paquete(6000), una_oferta(6000))
+        self.assertEqual(res["actual"]["conservador"]["sbc_diario"], 200)
+        self.assertEqual(res["actual"]["conservador"]["imss_obrero_anual"], 1460)
+        self.assertEqual(res["actual"]["conservador"]["neto_anual"], 63340)
         self.assertIn("IMSS", resumen)
         self.assertIn("$1,460.00", resumen)
 
@@ -478,41 +511,290 @@ class CuotaObreraDelImss(CopiaFicticia):
         # integran. 555 al día: 365 x (2 % de 555 + 1 % de 255) = 365 x 13.65
         actual = paquete(15000, con_concepto("Aguinaldo", 3650, "aguinaldo", "anual"),
                          con_concepto("Prima vacacional", 1825, "prima_vacacional", "anual"),
-                         con_concepto("Vales", 2400, "vales_despensa"), con_concepto("PTU", 7300, "ptu", "anual"),
+                         con_concepto("Vales", 2400, "vales_despensa"),
+                         {**con_concepto("PTU", 7300, "ptu", "anual"), "tipo": "variable"},
                          con_concepto("Fondo de ahorro", 1000, "fondo_ahorro"))
-        res, _ = self.resultado(actual, paquete(15000))
-        c = por_nombre(res["actual"])
+        res, _ = self.resultado(actual, una_oferta(15000))
+        c = por_nombre(res["actual"], "referencia")
         self.assertEqual(c["Vales"]["sbc_diario"], 40)
         self.assertEqual(c["PTU"]["sbc_diario"], 0)
         self.assertEqual(c["Fondo de ahorro"]["sbc_diario"], 0)
-        self.assertEqual(res["actual"]["sbc_diario"], 555)
-        self.assertEqual(res["actual"]["imss_obrero_anual"], 4982.25)
+        self.assertEqual(res["actual"]["referencia"]["sbc_diario"], 555)
+        self.assertEqual(res["actual"]["referencia"]["imss_obrero_anual"], 4982.25)
 
     def test_el_salario_base_de_cotizacion_llega_hasta_su_tope(self):
         # 90,000 / 30 = 3,000 al día, topado en 2,500: 365 x (50 + 22)
-        res, _ = self.resultado(paquete(90000), paquete(6000))
-        self.assertEqual(res["actual"]["sbc_diario"], 2500)
-        self.assertEqual(res["actual"]["imss_obrero_anual"], 26280)
+        res, _ = self.resultado(paquete(90000), una_oferta(6000))
+        self.assertEqual(res["actual"]["conservador"]["sbc_diario"], 2500)
+        self.assertEqual(res["actual"]["conservador"]["imss_obrero_anual"], 26280)
 
     def test_la_base_equivalente_cuenta_la_cuota_obrera(self):
         # Actual: 6,000 al mes, neto 63,340. Oferta sin subsidio: 12B - 1.2B - 365 x 2 % x B / 30 = 63,340 → B = 6,000.
         # Con subsidio (hasta 5,000) el neto no pasa de 53,983
-        res, _ = self.resultado(paquete(6000), paquete(1000))
+        res, _ = self.resultado(paquete(6000), una_oferta(1000))
         self.assertEqual(res["base_equivalente"], 6000)
+
+
+def de_tipo(nombre, tipo, monto, periodicidad="mensual", concepto="sueldo", **campos):
+    c = {**componente(nombre, monto, periodicidad, concepto=concepto), "tipo": tipo, **campos}
+    if tipo in ("temporal", "descuento"):
+        del c["concepto"]
+    return c
+
+
+def cuenta(porcentaje, fuente="Declaración sintética [PREF-U01]"):
+    return {"porcentaje": porcentaje, "motivo": "Dato sintético de prueba", "fuente": fuente}
+
+
+PREGUNTA_DESCUENTOS = "¿Qué descuentos aplican (sindicato, comedor, transporte, otros)?"
+
+
+class Tipos(CopiaFicticia):
+    def test_la_especie_cuenta_completa_por_defecto(self):
+        # 10,000 + comedor de 2,000 al mes = 144,000; ISR 18,800; neto 125,200, como 12,000 en sueldo
+        res, _ = self.resultado(paquete(12000), una_oferta(10000, de_tipo("Comedor", "especie", 2000)))
+        self.assertEqual(res["oferta"]["conservador"]["neto_anual"], 125200)
+        self.assertEqual(por_nombre(res["oferta"])["Comedor"]["anual"], 24000)
+
+    def test_un_reembolso_sin_cuanto_cuenta_queda_por_decidir(self):
+        oferta = una_oferta(10000, de_tipo("Reembolso de colegiaturas", "reembolso", 3000,
+                                           concepto="prevision_social"))
+        res, resumen = self.resultado(paquete(10000), oferta, codigo=1)
+        self.assertIsNone(res["oferta"]["conservador"]["neto_anual"])
+        self.assertIsNone(res["oferta"]["referencia"]["neto_anual"])
+        self.assertEqual(textos(res["por_decidir"]),
+                         ["Oferta, «Reembolso de colegiaturas»: cuánto cuenta, de 0 a 100 % (qué parte usarías)"])
+        self.assertEqual(res["por_preguntar"], [])
+        self.assertIn("Por decidir", resumen)
+
+    def test_un_porcentaje_intermedio_cuenta_esa_parte_del_monto(self):
+        # Reembolso médico de 4,000 al mes al 50 %: 2,000 al mes, exentos. Bruto 144,000; gravado 120,000; ISR
+        # 14,000; neto 130,000
+        oferta = una_oferta(10000, de_tipo("Reembolso médico", "reembolso", 4000, concepto="reembolso_medico",
+                                           cuenta=cuenta(50, "El titular, conversación del 2026-11-29")))
+        res, _ = self.resultado(paquete(10000), oferta)
+        self.assertEqual(res["oferta"]["conservador"]["neto_anual"], 130000)
+        reembolso = next(c for c in res["oferta"]["componentes"] if c["nombre"] == "Reembolso médico")
+        self.assertEqual(reembolso["cuenta"], 50)
+
+    def test_cuanto_cuenta_en_el_paquete_actual_cita_la_declaracion_del_titular(self):
+        actual = paquete(10000, de_tipo("Comedor", "especie", 2000, cuenta=cuenta(50)))
+        res, _ = self.resultado(actual, una_oferta(10000))
+        # El comedor paga ISR completo: 144,000; ISR 18,800. Pero cuenta la mitad: neto 144,000 - 18,800 - 12,000
+        a = res["actual"]["conservador"]
+        self.assertEqual((a["isr_anual"], a["no_cuenta_anual"], a["neto_anual"]), (18800, 12000, 113200))
+        self.salida.unlink()
+        sin_pref = paquete(10000, de_tipo("Comedor", "especie", 2000, cuenta=cuenta(50, "El titular")))
+        self.assertNoCalcula(self.correr(sin_pref, una_oferta(10000)), "PREF-PAQUETE", "PREF-U")
+
+    def test_reglas_de_cada_tipo(self):
+        casos = {
+            "cuenta sin motivo": paquete(1000, de_tipo("Comedor", "especie", 500,
+                                                       cuenta={"porcentaje": 50, "fuente": "PREF-U01"})),
+            "cuenta sobre 100": paquete(1000, de_tipo("Comedor", "especie", 500, cuenta=cuenta(150))),
+            "descuento con cuenta": paquete(1000, de_tipo("Sindicato", "descuento", 50, cuenta=cuenta(50))),
+            "descuento con concepto": paquete(1000, {**de_tipo("Sindicato", "descuento", 50),
+                                                     "concepto": "sueldo"}),
+            "de ley de otro concepto": paquete(1000, de_tipo("Bono", "de_ley", 500, "anual")),
+            "de ley mensual": paquete(1000, de_tipo("Aguinaldo", "de_ley", 500, concepto="aguinaldo")),
+            "ley en un efectivo": paquete(1000, componente("Bono", "ley", "anual")),
+            "PTU que no es variable": paquete(1000, con_concepto("PTU", 500, "ptu", "anual")),
+            "temporal sin duración": paquete(1000, de_tipo("Bono de firma", "temporal", 500, "unica")),
+            "pago único en un efectivo": paquete(1000, componente("Bono", 500, "unica")),
+            "rango al revés": paquete(1000, de_tipo("Bono", "variable", [500, 300], "anual")),
+            "rango en un efectivo": paquete(1000, componente("Bono", [300, 500], "anual")),
+            "rango en el paquete actual, que lleva el promedio": paquete(1000, de_tipo("Bono", "variable",
+                                                                                   [300, 500], "anual")),
+            "prima de ley sin antigüedad": paquete(1000, de_ley("prima_vacacional")),
+            "antigüedad que no es un entero": paquete(1000, antiguedad_años=1.5),
+            "sin descuentos en el paquete actual": paquete(1000, sin_descuentos=True),
+        }
+        for caso, bloque in casos.items():
+            with self.subTest(caso):
+                self.assertNoCalcula(self.correr(bloque, una_oferta(1000)), "PREF-PAQUETE")
+
+    def test_una_oferta_sin_descuentos_no_trae_descuentos(self):
+        oferta = una_oferta(1000, de_tipo("Sindicato", "descuento", 50))
+        self.assertNoCalcula(self.correr(paquete(1000), oferta), "oferta", "sin_descuentos")
+
+
+class Simetria(CopiaFicticia):
+    def test_avisa_cuando_un_componente_cuenta_distinto_en_cada_lado(self):
+        actual = paquete(10000, de_tipo("Comedor", "especie", 2000, cuenta=cuenta(50)))
+        res, resumen = self.resultado(actual, una_oferta(10000, de_tipo("Comedor", "especie", 2000)))
+        aviso = [a for a in res["avisos"] if "Comedor" in a]
+        self.assertEqual(len(aviso), 1)
+        self.assertIn("50 %", aviso[0])
+        self.assertIn("100 %", aviso[0])
+        self.assertIn(aviso[0], resumen)
+
+    def test_no_avisa_si_cuenta_igual(self):
+        actual = paquete(10000, de_tipo("Comedor", "especie", 2000, cuenta=cuenta(50)))
+        oferta = una_oferta(10000, de_tipo("Comedor", "especie", 2000, cuenta=cuenta(50, "El titular")))
+        res, _ = self.resultado(actual, oferta)
+        self.assertEqual([a for a in res["avisos"] if "Comedor" in a], [])
+
+    def test_avisa_si_el_paquete_actual_no_trae_lo_de_ley_que_la_oferta_si_cuenta(self):
+        res, _ = self.resultado(paquete(10000, de_ley("aguinaldo")), una_oferta(10000))
+        self.assertEqual(len(res["avisos"]), 1)
+        self.assertIn("prima vacacional", res["avisos"][0])
+        self.assertNotIn("aguinaldo", res["avisos"][0])
+
+
+class Escenarios(CopiaFicticia):
+    def test_conservador_con_los_variables_en_cero_y_de_referencia_con_su_monto_tipico(self):
+        # Actual: 10,000 al mes + bono de 24,000 al año. Conservador: 120,000; ISR 14,000; neto 106,000. Referencia:
+        # 144,000; ISR 18,800; neto 125,200. Oferta: 10,000 + bono de 12,000 a 30,000: en la referencia cuenta el
+        # punto más bajo, 132,000; ISR 16,400; neto 115,600
+        actual = paquete(10000, de_tipo("Bono de desempeño", "variable", 24000, "anual"))
+        oferta = una_oferta(10000, de_tipo("Bono de desempeño", "variable", [12000, 30000], "anual"))
+        res, resumen = self.resultado(actual, oferta)
+        self.assertEqual(res["actual"]["conservador"]["neto_anual"], 106000)
+        self.assertEqual(res["actual"]["referencia"]["neto_anual"], 125200)
+        self.assertEqual(res["oferta"]["conservador"]["neto_anual"], 106000)
+        self.assertEqual(res["oferta"]["referencia"]["neto_anual"], 115600)
+        self.assertEqual(res["diferencia_porcentaje"], {"conservador": 0, "referencia": -7.67})
+        # La base equivalente iguala el escenario conservador
+        self.assertEqual(res["base_equivalente"], 10000)
+        self.assertIn("conservador", resumen)
+        self.assertIn("referencia", resumen)
+        self.assertIn("$115,600.00", resumen)
+
+    def test_un_variable_sin_monto_tipico_queda_pendiente_y_la_referencia_lo_omite(self):
+        oferta = una_oferta(10000, de_tipo("Bono de desempeño", "variable", "pendiente", "anual"))
+        res, resumen = self.resultado(paquete(10000), oferta, codigo=1)
+        self.assertEqual(res["oferta"]["conservador"]["neto_anual"], 106000)
+        self.assertEqual(res["oferta"]["referencia"]["neto_anual"], 106000)
+        self.assertEqual(res["oferta"]["referencia"]["omite"], ["Bono de desempeño"])
+        self.assertEqual(res["base_equivalente"], 10000)
+        self.assertEqual(textos(res["por_preguntar"]),
+                         ["Oferta, «Bono de desempeño»: su monto típico (sin él, el escenario de referencia lo "
+                          "omite)"])
+        self.assertIn("omite «Bono de desempeño»", resumen)
+
+    def test_la_ptu_es_variable(self):
+        # PTU de 4,000: conservador sin ella; referencia con 1,500 exentos y 2,500 gravados: ISR 14,500; neto 109,500
+        actual = paquete(10000, de_tipo("PTU", "variable", 4000, "anual", concepto="ptu"))
+        res, _ = self.resultado(actual, una_oferta(10000))
+        self.assertEqual(res["actual"]["conservador"]["neto_anual"], 106000)
+        self.assertEqual(res["actual"]["referencia"]["neto_anual"], 109500)
+        self.assertEqual(por_nombre(res["actual"], "referencia")["PTU"]["exento_anual"], 1500)
+
+
+class Temporales(CopiaFicticia):
+    def test_van_aparte_con_su_monto_y_su_duracion(self):
+        oferta = una_oferta(12000, de_tipo("Bono de firma", "temporal", 50000, "unica", duracion="al firmar"))
+        res, resumen = self.resultado(paquete(12000), oferta)
+        self.assertEqual(res["oferta"]["conservador"]["neto_anual"], 125200)
+        self.assertEqual(res["oferta"]["referencia"]["neto_anual"], 125200)
+        self.assertEqual(res["oferta"]["aparte"], [{"nombre": "Bono de firma", "monto": 50000,
+                                                    "periodicidad": "unica", "duracion": "al firmar"}])
+        self.assertEqual(res["diferencia_porcentaje"]["conservador"], 0)
+        linea = next(l for l in resumen.splitlines() if "Bono de firma" in l)
+        self.assertIn("$50,000.00", linea)
+        self.assertIn("al firmar", linea)
+
+    def test_con_el_monto_pendiente_se_pregunta_sin_tocar_los_totales(self):
+        oferta = una_oferta(12000, de_tipo("Bono de retención", "temporal", "pendiente", duracion="12 meses"))
+        res, _ = self.resultado(paquete(12000), oferta, codigo=1)
+        self.assertEqual(res["oferta"]["conservador"]["neto_anual"], 125200)
+        self.assertEqual(textos(res["por_preguntar"]),
+                         ["Oferta, «Bono de retención»: su monto en bruto (va aparte, fuera de los totales)"])
+
+
+class Descuentos(CopiaFicticia):
+    def test_se_restan_completos_del_neto_despues_del_isr(self):
+        # 12,000 al mes: ISR 18,800 sin cambio; neto 125,200 - 2,400 de cuota sindical
+        oferta = paquete(12000, de_ley("aguinaldo"), de_ley("prima_vacacional"),
+                         de_tipo("Cuota sindical", "descuento", 200))
+        res, _ = self.resultado(paquete(12000), oferta)
+        o = res["oferta"]["conservador"]
+        self.assertEqual((o["isr_anual"], o["descuentos_anual"], o["neto_anual"]), (18800, 2400, 122800))
+        self.assertEqual(res["por_preguntar"], [])
+        # 0.8 x 12B + 10,000 - 2,400 = 125,200 → B = 12,250
+        self.assertEqual(res["base_equivalente"], 12250)
+
+    def test_una_oferta_sin_descuentos_declarados_pregunta_cuales_aplican(self):
+        oferta = paquete(12000, de_ley("aguinaldo"), de_ley("prima_vacacional"))
+        res, resumen = self.resultado(paquete(12000), oferta, codigo=1)
+        self.assertEqual(textos(res["por_preguntar"]), [PREGUNTA_DESCUENTOS])
+        self.assertTrue(res["por_preguntar"][0]["cambia_resultado"])
+        self.assertEqual(res["oferta"]["conservador"]["neto_anual"], 125200)
+        self.assertIn("Por preguntar al reclutador: " + PREGUNTA_DESCUENTOS, resumen)
+
+
+class PrestacionesDeLey(CopiaFicticia):
+    def setUp(self):
+        super().setUp()
+        self.tabla(TABLA_CON_LEY)
+
+    def test_las_no_mencionadas_cuentan_su_minimo_marcadas_y_se_preguntan(self):
+        # 30,000 al mes: aguinaldo 15,000 (3,000 exentos) y prima de 12 días al 25 %, 3,000 (1,500 exentos). Bruto
+        # 378,000; gravado 373,500; ISR 10,000 + 0.2 x 273,500 = 64,700; neto 313,300
+        res, resumen = self.resultado(paquete(30000), paquete(30000, sin_descuentos=True), codigo=1)
+        agregados = [c for c in res["oferta"]["componentes"] if c.get("no_confirmado")]
+        self.assertEqual([(c["concepto"], c["monto_usado"]) for c in agregados],
+                         [("aguinaldo", 15000), ("prima_vacacional", 3000)])
+        self.assertEqual(res["oferta"]["conservador"]["neto_anual"], 313300)
+        self.assertEqual(textos(res["por_preguntar"]), ["¿El aguinaldo y la prima vacacional son de ley o mayores?"])
+        self.assertIn("de ley, no confirmado", resumen)
+
+    def test_si_falta_solo_una_se_pregunta_por_ella(self):
+        oferta = paquete(30000, con_concepto("Aguinaldo", 30000, "aguinaldo", "anual"), sin_descuentos=True)
+        res, _ = self.resultado(paquete(30000), oferta, codigo=1)
+        self.assertEqual(textos(res["por_preguntar"]), ["¿La prima vacacional es de ley o mayor?"])
+
+    def test_las_vacaciones_del_paquete_actual_siguen_la_antiguedad_y_las_de_la_oferta_el_primer_año(self):
+        for antiguedad, dias in ((0, 12), (3, 16), (7, 22)):
+            with self.subTest(antiguedad):
+                actual = paquete(30000, de_ley("prima_vacacional"), antiguedad_años=antiguedad)
+                res, _ = self.resultado(actual, una_oferta(30000))
+                prima = next(c for c in res["actual"]["componentes"] if c["nombre"] == "Prima vacacional")
+                self.assertEqual(prima["monto_usado"], 0.25 * dias * 1000)
+                prima = next(c for c in res["oferta"]["componentes"] if c["nombre"] == "Prima vacacional")
+                self.assertEqual(prima["monto_usado"], 3000)
+
+    def test_la_base_equivalente_mueve_tambien_lo_de_ley(self):
+        actual = paquete(30000, de_ley("aguinaldo"), de_ley("prima_vacacional"), antiguedad_años=1)
+        res, _ = self.resultado(actual, una_oferta(20000))
+        self.assertEqual(res["base_equivalente"], 30000)
+
+    def test_con_el_sueldo_base_pendiente_lo_de_ley_tambien_queda_pendiente(self):
+        res, _ = self.resultado(paquete(30000), una_oferta("pendiente"), codigo=1)
+        self.assertEqual(textos(res["por_preguntar"]), ["Oferta, «Sueldo base»: su monto en bruto"])
+        self.assertIsNone(next(c for c in res["oferta"]["componentes"] if c["nombre"] == "Aguinaldo")["monto_usado"])
+        # Actual: 360,000; ISR 62,000; neto 298,000. Oferta: 12B + 0.5B de aguinaldo + 0.1B de prima = 12.6B, con
+        # 4,500 exentos; ISR 10,000 + 0.2 (12.6B - 104,500); neto 10.08B + 10,900 = 298,000 → B = 28,482.142...
+        self.assertEqual(res["base_equivalente"], 28482.15)
+
+
+class ListasDePendientes(CopiaFicticia):
+    def test_lo_del_paquete_actual_es_por_decidir_y_lo_de_la_oferta_por_preguntar(self):
+        actual = paquete(10000, de_tipo("Bono de desempeño", "variable", "pendiente", "anual"))
+        oferta = paquete(10000, de_ley("aguinaldo"), de_ley("prima_vacacional"))
+        res, resumen = self.resultado(actual, oferta, codigo=1)
+        self.assertEqual(textos(res["por_decidir"]),
+                         ["Paquete actual, «Bono de desempeño»: su monto típico (sin él, el escenario de referencia "
+                          "lo omite)"])
+        self.assertEqual(textos(res["por_preguntar"]), [PREGUNTA_DESCUENTOS])
+        self.assertTrue(all(p["cambia_resultado"] for p in res["por_preguntar"] + res["por_decidir"]))
+        lineas = resumen.splitlines()
+        self.assertTrue(any(l.startswith("Por preguntar al reclutador: ") for l in lineas))
+        self.assertTrue(any(l.startswith("Por decidir: ") for l in lineas))
 
 
 class AñoDeLaTablaFiscal(CopiaFicticia):
     def test_de_otro_año_calcula_igual_y_lo_avisa_en_la_primera_linea(self):
         self.tabla({**TABLA_FISCAL, "año": ESTE_AÑO - 1})
-        res, resumen = self.resultado(paquete(10000), paquete(12000))
+        res, resumen = self.resultado(paquete(10000), una_oferta(12000))
         primera = resumen.splitlines()[0]
         self.assertIn(str(ESTE_AÑO - 1), primera)
         self.assertIn(str(ESTE_AÑO), primera)
-        self.assertEqual(res["oferta"]["neto_anual"], 125200)
+        self.assertEqual(res["oferta"]["conservador"]["neto_anual"], 125200)
         self.assertTrue(any(str(ESTE_AÑO - 1) in a for a in res["avisos"]))
 
     def test_del_año_actual_no_avisa(self):
-        res, resumen = self.resultado(paquete(10000), paquete(12000))
+        res, resumen = self.resultado(un_actual(10000), una_oferta(12000))
         self.assertEqual(res["avisos"], [])
         self.assertNotIn("AVISO", resumen)
 
@@ -520,13 +802,13 @@ class AñoDeLaTablaFiscal(CopiaFicticia):
 class TerminalDeWindows(CopiaFicticia):
     def test_con_la_terminal_en_cp1252_el_resumen_se_escribe_sin_fallar(self):
         actual = paquete(10000, componente("Compensación garantizada ★", 30000, "anual"))
-        res, resumen = self.resultado(actual, paquete(12000), terminal="cp1252")
-        self.assertEqual(res["actual"]["neto_anual"], 130000)
+        res, resumen = self.resultado(actual, una_oferta(12000), terminal="cp1252")
+        self.assertEqual(res["actual"]["conservador"]["neto_anual"], 130000)
         self.assertIn("$10,833.33", resumen)
 
     def test_el_resumen_solo_usa_caracteres_de_cp1252(self):
         self.tabla({**TABLA_FISCAL, "año": ESTE_AÑO - 1})
-        oferta = paquete(12000, componente("Bono anual", "pendiente", "anual"))
+        oferta = una_oferta(12000, componente("Bono anual", "pendiente", "anual"))
         _, resumen = self.resultado(paquete(10000), oferta, codigo=1)
         resumen.encode("cp1252")
 
@@ -615,6 +897,21 @@ class TablaFiscal(unittest.TestCase):
                 self.assertTexto(cuota["fuente"])
                 self.assertNumero(cuota["porcentaje"])
                 self.assertLess(cuota["porcentaje"], 5)
+
+    def test_las_prestaciones_de_ley_citan_su_fuente_y_traen_las_vacaciones_por_antiguedad(self):
+        ley = self.tabla["prestaciones_ley"]
+        self.assertTexto(ley["fuente"])
+        self.assertRegex(ley["url"], FUENTES_OFICIALES)
+        self.assertEqual(ley["dias_por_mes"], 30)
+        self.assertNumero(ley["aguinaldo_dias"])
+        self.assertNumero(ley["prima_vacacional_porcentaje"])
+        vacaciones = ley["vacaciones"]
+        self.assertEqual(vacaciones[0]["desde_año"], 1)
+        for anterior, v in zip(vacaciones, vacaciones[1:]):
+            with self.subTest(v["desde_año"]):
+                self.assertEqual(set(v), {"desde_año", "dias"})
+                self.assertGreater(v["desde_año"], anterior["desde_año"])
+                self.assertGreater(v["dias"], anterior["dias"])
 
     def test_el_subsidio_trae_su_porcentaje_y_su_limite(self):
         s = self.tabla["subsidio_empleo"]

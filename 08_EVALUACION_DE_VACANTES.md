@@ -1,6 +1,6 @@
 # 08 — Evaluación de vacantes
 
-**Versión:** 1.7 — 2026-11-29 — Comparar una oferta (EVAL-OFERTA): cada componente lleva su concepto fiscal, y el neto descuenta, además del ISR con sus exenciones, la cuota obrera del IMSS.
+**Versión:** 1.8 — 2026-11-29 — Comparar una oferta (EVAL-OFERTA): tipos de componente con cuánto cuenta cada uno, escenarios conservador y de referencia, temporales aparte, descuentos, prestaciones de ley no mencionadas y dos listas de pendientes.
 **Estado:** método de la plantilla. Las condiciones salen de 04 y las familias de 05; queda listo con el paso 5 de `/configurar` (Habilidades y roles).
 **Evaluaciones vigentes desde:** 1.0. Sube a la versión nueva solo si el cambio altera la clasificación de requisitos, las categorías, la elección de núcleos, la cobertura o las condiciones. Un cambio en la fórmula del nivel o en los pesos no lo sube, porque la herramienta recalcula las estrellas desde `nucleos` (EVAL-ENCAJE). Un cambio de 04 tampoco: lo cubre la regla de EVAL-REGISTRO.
 
@@ -238,7 +238,13 @@ El esquema está en 11. Sirve para no volver a evaluar una vacante que reaparece
 
 **Cómo se arma la oferta:** el agente escribe un archivo JSON con la estructura del bloque de 04/PREF-PAQUETE (los mismos campos, con las mismas reglas), con lo que dijo el titular y nada más:
 
-- Un componente por cada concepto que nombró, con el sueldo base como `"base": true`.
+- Un componente por cada pago o prestación que nombró, con el sueldo base como `"base": true`, y con el mismo nombre que lleva en el paquete actual si también está ahí.
+- Su `tipo`, de la tabla de 04/PREF-PAQUETE («Tipos de componente»):
+  - **Variable:** su monto es el que dijo el reclutador; si dio un rango, va como `[bajo, alto]` y cuenta el punto más bajo. Si no dio un monto típico, va `"pendiente"`. La PTU es siempre variable.
+  - **Temporal:** un bono de firma o de retención, con su `duracion` y, si es un solo pago, `"periodicidad": "unica"`.
+  - **De ley:** si el reclutador dijo «aguinaldo de ley» o «prima vacacional de ley», va `"monto": "ley"`; si dio más días o una cifra, el monto en pesos. Lo que no mencionó no se agrega: la herramienta lo cuenta en su mínimo de ley.
+  - **Descuento:** cada cobro que mencionó (cuota sindical, comedor, transporte u otro), sin `concepto` ni `cuenta`. Si el reclutador confirmó que no hay ninguno, la oferta lleva junto a `"componentes"` el campo `"sin_descuentos": true`; si no lo aclaró, no lleva nada y la herramienta lo pregunta.
+- **Cuánto cuenta:** solo si el titular lo dice, como «del reembolso médico usaría la mitad», con su motivo y, en `fuente`, quién lo dijo y cuándo. Un reembolso no tiene valor por defecto: sin `cuenta`, queda por decidir. Si en el paquete actual el mismo componente cuenta un porcentaje distinto, la herramienta lo avisa; se revisa con el titular si debe contar igual.
 - Su `concepto` fiscal, de la lista cerrada de 04/PREF-PAQUETE («Conceptos fiscales»). Un pago en efectivo que no es ninguno de los otros es `sueldo`. Un fondo de ahorro al que el titular no aporta lo mismo que la empresa, o del que retira más de dos veces al año, también es `sueldo`; si la oferta no lo aclara, se le pregunta al titular. La parte exenta no se escribe: la decide la herramienta con el concepto y sus topes.
 - El monto en bruto, en el periodo en que lo dijo el reclutador. Si lo dio en neto, o el titular no lo recuerda, va `"pendiente"`: no se toma como 0, no se estima y no se hace la cuenta de neto a bruto.
 - En `fuente`, quién lo dijo y cuándo, como «reclutador, entrevista del 2026-11-20» o «carta de oferta del 2026-11-25».
@@ -261,7 +267,7 @@ Por ejemplo, con montos ficticios:
     },
     {
       "nombre": "Vales de despensa",
-      "tipo": "efectivo",
+      "tipo": "especie",
       "concepto": "vales_despensa",
       "periodicidad": "mensual",
       "monto": 2500,
@@ -269,11 +275,29 @@ Por ejemplo, con montos ficticios:
       "fuente": "Reclutador, entrevista del 2026-11-20"
     },
     {
-      "nombre": "Bono anual garantizado",
-      "tipo": "efectivo",
+      "nombre": "Aguinaldo",
+      "tipo": "de_ley",
+      "concepto": "aguinaldo",
+      "periodicidad": "anual",
+      "monto": "ley",
+      "moneda": "MXN",
+      "fuente": "Reclutador, entrevista del 2026-11-20: «aguinaldo de ley»"
+    },
+    {
+      "nombre": "Bono de desempeño",
+      "tipo": "variable",
       "concepto": "sueldo",
       "periodicidad": "anual",
+      "monto": [20000, 45000],
+      "moneda": "MXN",
+      "fuente": "Reclutador, entrevista del 2026-11-20: «entre 20 y 45 mil al año»"
+    },
+    {
+      "nombre": "Bono de firma",
+      "tipo": "temporal",
+      "periodicidad": "unica",
       "monto": "pendiente",
+      "duracion": "al firmar",
       "moneda": "MXN",
       "fuente": "Reclutador, entrevista del 2026-11-20: lo mencionó sin monto"
     }
@@ -289,20 +313,34 @@ Por ejemplo, con montos ficticios:
 python3 -I herramientas/comparar_oferta.py <temporal>/oferta.json --salida <temporal>/comparacion.json
 ```
 
-Da el total neto mensual y anual de cada lado, la diferencia de la oferta en porcentaje y la base equivalente: el sueldo base mensual bruto que tendría que tener la oferta, con sus demás componentes iguales, para dejarle al titular el mismo neto anual que hoy. El ISR es el del año, sobre lo gravado, con la tarifa anual y el subsidio para el empleo de cada mes cuyo ingreso gravado no pasa del límite del decreto; como ni el paquete ni la oferta dicen en qué mes llega un pago anual, la herramienta lo pone en un solo mes. La parte exenta de cada componente sale de su concepto fiscal y sus topes en UMA, incluido el tope general de previsión social. La cuota obrera del IMSS se calcula sobre el salario base de cotización que integran los conceptos, así que puede ser distinta en cada lado. El JSON de `--salida` trae, por componente, su parte exenta, su parte gravada y lo que integra al salario base de cotización.
+Lo que da:
+
+- **Dos escenarios:** el total neto mensual y anual de cada lado en el **conservador**, con los variables en 0, y en el **de referencia**, con su monto típico. Un variable sin monto típico lo omite el escenario de referencia, y la línea lo dice.
+- **Diferencia:** la de la oferta, en porcentaje, en cada escenario.
+- **Base equivalente:** el sueldo base mensual bruto que tendría que tener la oferta, con sus demás componentes iguales, para dejarle al titular el mismo neto anual que hoy en el escenario conservador. Lo de ley de la oferta, que depende del sueldo base, se mueve con él.
+- **Aparte:** los temporales, en una línea propia, en bruto, con su monto y su duración, fuera de los totales.
+- **Descuentos:** se restan del neto, después del ISR.
+- **De ley:** si la oferta no menciona el aguinaldo o la prima vacacional, los cuenta en su mínimo de ley, marcados «de ley, no confirmado». La prima vacacional de la oferta sale de los días de vacaciones del primer año; la de ley del paquete actual, de los de la antigüedad del titular, así que la antigüedad que deja se ve en los totales. Si el bloque de 04 no trae el aguinaldo o la prima vacacional, la herramienta lo avisa: se le pregunta al titular y se anotan. El ISR es el del año, sobre lo gravado, con la tarifa anual y el subsidio para el empleo de cada mes cuyo ingreso gravado no pasa del límite del decreto; como ni el paquete ni la oferta dicen en qué mes llega un pago anual, la herramienta lo pone en un solo mes. La parte exenta de cada componente sale de su concepto fiscal y sus topes en UMA, incluido el tope general de previsión social. La cuota obrera del IMSS se calcula sobre el salario base de cotización que integran los conceptos, así que puede ser distinta en cada lado. El JSON de `--salida` trae, por escenario y por componente, su parte exenta, su parte gravada y lo que integra al salario base de cotización, y las dos listas de pendientes.
 
 **Cómo se explica el resultado:** en lenguaje sencillo, sin decidir por el titular si acepta.
 
 - **Neto:** lo que le queda después del ISR del año y de la cuota obrera del IMSS. Las cifras del resumen se dan como salen, sin redondearlas.
 - **Exentos:** si un lado deja más neto con menos bruto, se explica con su parte exenta: por ejemplo, «los vales no pagan ISR hasta cierto tope, así que te dejan más que el mismo monto en sueldo».
+- **Escenarios:** el conservador es el piso, lo que recibe aunque no haya bonos; el de referencia, lo que puede esperar si los bonos pagan su monto típico.
 - **Base equivalente:** es la cifra para negociar, por ejemplo: «para quedarte con lo mismo que hoy, la oferta tendría que darte un sueldo base de $X al mes, en bruto».
+- **Temporales:** se dicen aparte, como «además, $X el primer año», sin sumarlos a los totales.
+- **De ley, no confirmado:** se dice que la oferta se calculó con el mínimo que obliga la ley y que conviene confirmar con el reclutador si da más.
 - **Aviso del año:** si la primera línea del resumen dice que los datos fiscales son de otro año, se le dice al titular que el cálculo usa los de ese año.
 - **Preguntas de seguimiento:** se responden con el JSON de `--salida`, sin volver a calcular.
 
 **Códigos de salida:**
 
-- **0:** todo estaba completo; el resultado vale como está.
-- **1:** algún monto está pendiente. El lado que lo tiene queda sin total, y la diferencia o la base equivalente pueden quedar pendientes. El agente nombra cada pendiente, dice qué preguntarle al reclutador y presenta el resultado como provisional. Cuando el titular tenga el dato, se actualiza el archivo de la oferta, o el bloque de 04, y se corre otra vez.
+- **0:** las dos listas de pendientes están vacías; el resultado vale como está.
+- **1:** algo de las listas de pendientes cambia el resultado; hoy, todo lo que listan. Un monto pendiente deja sin total al lado que lo tiene, salvo el de un variable, que solo omite el escenario de referencia, y el de un temporal, que no entra en los totales; la diferencia o la base equivalente pueden quedar pendientes. El agente presenta el resultado como provisional y trata cada lista así:
+  - **Por preguntar al reclutador:** lo que la oferta no aclara, como un monto, un monto típico, qué descuentos aplican o si el aguinaldo y la prima vacacional son de ley o mayores. Se le dan al titular como preguntas para su próxima conversación con el reclutador.
+  - **Por decidir:** lo que solo el titular sabe o decide, como cuánto contaría un reembolso o un monto de su paquete actual. Se le pregunta en la conversación; lo del paquete actual va al bloque de 04 con su `PREF-U##`.
+
+  Cuando el titular tenga el dato, se actualiza el archivo de la oferta, o el bloque de 04, y se corre otra vez.
 - **2:** no se pudo calcular. El mensaje dice qué falta o qué regla no se cumple, en el bloque de 04, en la oferta o en la tabla fiscal. Se corrige y se corre otra vez; la cuenta no se hace a mano.
 
 **Desde Web:** el canal Web no calcula. El chat arma la oferta con la misma estructura y la deja en una **nota para Code** con el JSON de la oferta, de dónde salió cada dato y la fecha. En Code, el agente la guarda en el directorio temporal, corre la herramienta y explica el resultado. La nota no se convierte en un registro ni en un cambio a un módulo, salvo que traiga datos del paquete actual para 04.

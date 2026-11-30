@@ -134,5 +134,29 @@
    }
   ],
   "nota": "No se modelan el límite inferior del salario base de cotización (art. 28) ni la cuota obrera que paga la empresa cuando el trabajador gana el salario mínimo (art. 36). El retiro (art. 168, fr. I) lo paga solo la empresa."
+ },
+ "prestaciones_ley": {
+  "fuente": "Ley Federal del Trabajo (texto vigente, última reforma DOF 14-05-2026): art. 76 (reformado DOF 27-12-2022), vacaciones de doce días laborables al cumplir el primer año de servicios, que aumentan dos días por cada año hasta llegar a veinte y, a partir del sexto año, dos días por cada cinco de servicios; art. 80, prima vacacional no menor del 25 % de los salarios del periodo de vacaciones; art. 87, aguinaldo de quince días de salario por lo menos; art. 89, el salario mensual se divide entre treinta para el salario diario",
+  "url": "https://www.diputados.gob.mx/LeyesBiblio/pdf/LFT.pdf",
+  "dias_por_mes": 30,
+  "aguinaldo_dias": 15,
+  "prima_vacacional_porcentaje": 25,
+  "vacaciones": [
+   {"desde_año": 1, "dias": 12},
+   {"desde_año": 2, "dias": 14},
+   {"desde_año": 3, "dias": 16},
+   {"desde_año": 4, "dias": 18},
+   {"desde_año": 5, "dias": 20},
+   {"desde_año": 6, "dias": 22},
+   {"desde_año": 11, "dias": 24},
+   {"desde_año": 16, "dias": 26},
+   {"desde_año": 21, "dias": 28},
+   {"desde_año": 26, "dias": 30},
+   {"desde_año": 31, "dias": 32},
+   {"desde_año": 36, "dias": 34},
+   {"desde_año": 41, "dias": 36},
+   {"desde_año": 46, "dias": 38}
+  ],
+  "nota": "Cada fila vale desde ese año de servicios cumplido hasta la siguiente; después de la última, la ley sigue sumando dos días cada cinco años. La calculadora no cuenta la parte proporcional de quien no ha cumplido un año: el primer año usa la primera fila."
  }
 }

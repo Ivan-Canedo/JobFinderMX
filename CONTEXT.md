@@ -184,6 +184,14 @@ _Avoid_: equity, stock, RSU (es solo una clase de plan con maduración)
 Acciones asignadas que el titular va ganando según un calendario, si sigue en la empresa, a veces después de un periodo de espera. Las que aún no maduran se pierden al renunciar.
 _Avoid_: vesting, plan de retención
 
+**Cuánto cuenta**:
+La parte del monto de un componente, de 0 a 100 %, que el titular de verdad recibe o usa. Cada tipo de componente trae su valor por defecto, salvo el reembolso, que lo decide el titular; un descuento cuenta siempre completo.
+_Avoid_: peso, ponderación, valor percibido
+
+**Temporal**:
+Un componente que no se repite cada año, como un bono de firma o de retención. Sale aparte, con su monto y su duración, fuera de los totales.
+_Avoid_: bono único, pago extraordinario
+
 **Escenario conservador**:
 El valor de un paquete actual o de una oferta con los componentes variables en 0.
 _Avoid_: escenario mínimo, peor caso
