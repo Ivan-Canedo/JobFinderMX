@@ -168,6 +168,10 @@ _Avoid_: sueldo actual, compensación actual
 El paquete que el titular busca, declarado en 04/PREF-COMPENSACION: un sueldo base bruto más las prestaciones que quiere, aunque sean solo las de ley. Su sueldo base bruto es el que se compara con las vacantes; el paquete completo, con una oferta.
 _Avoid_: sueldo objetivo, meta, aumento objetivo
 
+**Paquete mínimo**:
+El paquete por debajo del cual el titular no acepta, declarado en 04/PREF-COMPENSACION: un sueldo base bruto más las prestaciones sin las que no acepta, todas indispensables. Su sueldo base bruto descarta vacantes; sus prestaciones, solo ofertas.
+_Avoid_: sueldo mínimo (es el que fija la ley), piso, mínimo aceptable
+
 **Componente**:
 Cada concepto de un paquete actual o de una oferta, como el sueldo base, los vales, el fondo de ahorro, un seguro o un bono, con su monto, su periodicidad y su tipo.
 _Avoid_: prestación (es solo una clase de componente), concepto

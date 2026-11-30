@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""JobFinderMX: compara una oferta contra el paquete actual del titular, en neto (canal Code, 08/EVAL-OFERTA).
+"""JobFinderMX: compara una oferta contra el paquete actual del titular y sus paquetes objetivo y mínimo, en neto
+(canal Code, 08/EVAL-OFERTA).
 
 Uso:
     python3 -I herramientas/comparar_oferta.py OFERTA.json [--salida archivo.json] [--copia CARPETA]
+        [--objetivo MONTO --objetivo-base {base_mensual,neto_mensual,neto_anual,bruto_anual}]
 
-El paquete actual sale del bloque de 04/PREF-PAQUETE; la oferta, del archivo JSON que arma el agente con lo que dice
-el titular, con la misma estructura, en el directorio temporal de la sesión. Los datos fiscales (tarifa anual del ISR
-del art. 152, subsidio para el empleo, UMA, conceptos fiscales con sus topes, cuotas obreras del IMSS y prestaciones
-de ley) salen de fiscal_mx.json, junto al script, también con --copia. Las ofertas se comparan en neto, con el ISR
-anual y la cuota obrera del IMSS calculados; es la excepción a «Cómo comparar» de 04 (ADR 0015).
+El paquete actual sale del bloque de 04/PREF-PAQUETE, y los paquetes objetivo y mínimo, de los de 04/PREF-OBJETIVO y
+04/PREF-MINIMO; la oferta, del archivo JSON que arma el agente con lo que dice el titular, con la misma estructura, en
+el directorio temporal de la sesión. Los datos fiscales (tarifa anual del ISR del art. 152, subsidio para el empleo,
+UMA, conceptos fiscales con sus topes, cuotas obreras del IMSS y prestaciones de ley) salen de fiscal_mx.json, junto
+al script, también con --copia. Las ofertas se comparan en neto, con el ISR anual y la cuota obrera del IMSS
+calculados; es la excepción a «Cómo comparar» de 04 (ADR 0015).
 
 Cada componente tiene un tipo (efectivo, especie, reembolso, variable, temporal, de ley o descuento) y suma al neto
 la parte de su monto que diga «cuánto cuenta» (0-100 %): por defecto todo, salvo un reembolso, que no tiene valor por
@@ -37,11 +40,21 @@ ingreso menos el ISR, la cuota obrera y los descuentos, y el mensual, su doceava
 anual de la oferta frente al del paquete actual, en porcentaje, en cada escenario, y la base equivalente, el sueldo
 base mensual bruto mínimo de la oferta, con lo demás igual, cuyo neto anual conservador alcanza al del paquete actual.
 
-Si el bloque de 04 falta, está sin llenar o no cumple sus reglas, si la oferta no se puede leer o no las cumple, o si
-falta la tabla fiscal o está mal formada, termina con código 2 sin calcular. Un monto «pendiente» no se toma como 0 ni
-se estima: el lado que lo tiene queda sin total, salvo un variable, que el escenario de referencia omite, y un
-temporal, que no entra en los totales. Lo que falta sale en dos listas: «por preguntar al reclutador» (lo de la
-oferta) y «por decidir» (lo del paquete actual y cuánto cuenta un reembolso). Si alguna cambia el resultado, termina
+Los paquetes objetivo y mínimo se calculan con las mismas reglas, con lo de ley que no mencionan en su mínimo y las
+vacaciones del primer año. Una prestación suya con monto "cualquiera" no suma a su neto, con un aviso; cada una (lo
+que no es el sueldo base ni de ley) se busca en la oferta por su nombre: la trae, no la incluye (su nombre está en
+«no_incluye» de la oferta) o queda por preguntar. La base para el objetivo es la de la oferta cuyo neto anual
+conservador alcanza al del paquete objetivo; un objetivo exacto (--objetivo y --objetivo-base) lo reemplaza en esa
+comparación, en la base que dé el titular. La oferta queda bajo el mínimo si su neto anual conservador no llega al del
+mínimo o si no incluye una de sus prestaciones, todas indispensables. Un paquete actual {"sin_paquete_actual": true}
+da el valor total de la oferta, sin diferencia ni base equivalente.
+
+Si un bloque de 04 falta, está sin llenar o no cumple sus reglas, si --objetivo no es válido, si la oferta no se
+puede leer o no las cumple, o si falta la tabla fiscal o está mal formada, termina con código 2 sin calcular. Un monto
+«pendiente» no se toma como 0 ni se estima: el lado que lo tiene queda sin total, salvo un variable, que el escenario
+de referencia omite, y un temporal, que no entra en los totales. Lo que falta sale en dos listas: «por preguntar al
+reclutador» (lo de la oferta y si trae las prestaciones del objetivo y del mínimo) y «por decidir» (lo del paquete
+actual y cuánto cuenta un reembolso). Si alguna cambia el resultado, termina
 con código 1; si no, con 0. Si el año de la tabla fiscal no es el actual, calcula igual y lo avisa en la primera línea
 del resumen.
 
@@ -56,7 +69,7 @@ import os
 import re
 import sys
 
-VERSION = "1.2"
+VERSION = "1.3"
 TABLA_FISCAL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fiscal_mx.json")
 TIPOS = ("efectivo", "especie", "reembolso", "variable", "temporal", "de_ley", "descuento")
 # Cuánto cuenta cada tipo por defecto; None: sin valor por defecto. Los que no están no llevan el campo
@@ -67,7 +80,21 @@ DE_LEY = {"aguinaldo": "Aguinaldo", "prima_vacacional": "Prima vacacional"}
 PERIODICIDADES = {"mensual": 12, "anual": 1}
 PAGO_UNICO = "unica"
 COMUNES = {"nombre", "tipo", "periodicidad", "monto", "moneda", "fuente"}
-PENDIENTE, LEY = "pendiente", "ley"
+PENDIENTE, LEY, CUALQUIERA = "pendiente", "ley", "cualquiera"
+# Los paquetes que declara el titular en 04/PREF-COMPENSACION
+DECLARADOS = ("objetivo", "minimo")
+# Los campos que cada clase de paquete puede llevar junto a "componentes"
+CLAVES = {"actual": {"antiguedad_años"}, "oferta": {"sin_descuentos", "no_incluye"}, "objetivo": set(), "minimo": set()}
+# Cada bloque de 04: (sección, nombre en los mensajes, cómo se llena)
+BLOQUES = {
+    "actual": ("PREF-PAQUETE", "paquete actual", "anota el paquete actual con lo que diga el titular, como dice "
+               "08/EVAL-OFERTA, o, si no tiene empleo, escribe {\"sin_paquete_actual\": true}"),
+    "objetivo": ("PREF-OBJETIVO", "paquete objetivo", "anota el paquete objetivo con lo que diga el titular "
+                 "(`/configurar`, paso 4), o da un objetivo exacto con --objetivo y --objetivo-base"),
+    "minimo": ("PREF-MINIMO", "paquete mínimo", "anota el paquete mínimo con lo que diga el titular (`/configurar`, "
+               "paso 4)"),
+}
+BASES_OBJETIVO = ("base_mensual", "neto_mensual", "neto_anual", "bruto_anual")
 ESCENARIOS = ("conservador", "referencia")
 NO_CONFIRMADO = "de ley, no confirmado"
 PREGUNTA_DESCUENTOS = "¿Qué descuentos aplican (sindicato, comedor, transporte, otros)?"
@@ -120,8 +147,9 @@ def campos_del_tipo(tipo):
     return obligatorios, opcionales
 
 
-def comprobar_componente(c, i, conceptos, mal, sin_llenar, es_actual):
-    """Un componente, con las reglas de 04/PREF-PAQUETE y las de su tipo."""
+def comprobar_componente(c, i, conceptos, mal, sin_llenar, clase):
+    """Un componente, con las reglas de 04/PREF-PAQUETE y las de su tipo. clase: "actual", "oferta", "objetivo" o
+    "minimo"."""
     if not isinstance(c, dict):
         mal(f"el componente {i} debe ser un objeto.")
     nombre = c.get("nombre")
@@ -130,6 +158,9 @@ def comprobar_componente(c, i, conceptos, mal, sin_llenar, es_actual):
     tipo = c.get("tipo")
     if tipo not in TIPOS:
         mal(f"«{nombre}»: tipo debe ser uno de {', '.join(TIPOS)}; dice {tipo!r}.")
+    declarado = clase in DECLARADOS
+    if declarado and tipo == "descuento":
+        mal(f"«{nombre}»: un paquete objetivo o mínimo dice lo que el titular quiere recibir; no lleva descuentos.")
     if tipo == "descuento" and "cuenta" in c:
         mal(f"«{nombre}»: un descuento cuenta siempre completo, aunque no se use lo que se cobra; no lleva cuenta.")
     obligatorios, opcionales = campos_del_tipo(tipo)
@@ -155,10 +186,19 @@ def comprobar_componente(c, i, conceptos, mal, sin_llenar, es_actual):
         mal(f"«{nombre}»: periodicidad de un componente {tipo} debe ser "
             f"{' o '.join(json.dumps(p) for p in periodicidades)}; dice {c['periodicidad']!r}.")
     m = c["monto"]
-    rango = tipo == "variable" and not es_actual
-    if not (es_monto(m) or m == PENDIENTE or (tipo == "de_ley" and m == LEY) or (rango and es_rango(m))):
+    rango = tipo == "variable" and clase == "oferta"
+    # En un paquete objetivo o mínimo, una prestación que el titular quiere sin decir cuánto solo se revisa por
+    # presencia; el sueldo base y lo de ley siempre tienen monto
+    cualquiera = declarado and not c.get("base") and tipo != "de_ley"
+    if declarado and m == PENDIENTE:
+        mal(f"«{nombre}»: un paquete objetivo o mínimo lo declara el titular, así que no lleva montos \"pendiente\": "
+            "lleva la cifra que diga o, si solo le importa que la oferta lo traiga, \"cualquiera\".")
+    if not (es_monto(m) or (m == PENDIENTE and not declarado) or (tipo == "de_ley" and m == LEY)
+            or (rango and es_rango(m)) or (cualquiera and m == CUALQUIERA)):
         otro = {"de_ley": ", \"ley\" para el mínimo de ley"}.get(tipo, ", un rango [bajo, alto]" if rango else "")
-        mal(f"«{nombre}»: monto debe ser un número en bruto, sin signos ni comas{otro} o \"pendiente\"; dice {m!r}.")
+        otro += (", o \"cualquiera\" si solo importa que la oferta lo traiga" if cualquiera
+                 else "" if declarado else " o \"pendiente\"")
+        mal(f"«{nombre}»: monto debe ser un número en bruto, sin signos ni comas{otro}; dice {m!r}.")
     if c["moneda"] != "MXN":
         mal(f"«{nombre}»: moneda debe ser \"MXN\"; dice {c['moneda']!r}.")
     if not es_texto(c["fuente"]):
@@ -172,23 +212,40 @@ def comprobar_componente(c, i, conceptos, mal, sin_llenar, es_actual):
         if not (isinstance(q, dict) and set(q) == {"porcentaje", "motivo", "fuente"} and es_monto(q["porcentaje"])
                 and q["porcentaje"] <= 100 and es_texto(q["motivo"]) and es_texto(q["fuente"])):
             mal(f"«{nombre}»: cuenta debe ser un objeto con porcentaje (de 0 a 100), motivo y fuente.")
-        if es_actual and not re.search(r"\bPREF-U\d{2,}\b", q["fuente"]):
+        if clase != "oferta" and not re.search(r"\bPREF-U\d{2,}\b", q["fuente"]):
             mal(f"«{nombre}»: la fuente de cuánto cuenta debe citar la declaración del titular, PREF-U## "
                 "(PREF-FUENTES).")
 
 
-def comprobar_paquete(p, conceptos, mal, sin_llenar, es_actual):
-    """Un paquete (el bloque de 04 o la oferta), comprobado con las reglas de 04/PREF-PAQUETE. conceptos: los de la
-    tabla fiscal; mal: termina con el mensaje; sin_llenar: el mensaje de un monto en null. El bloque de 04 puede
-    llevar «antiguedad_años»; la oferta, «sin_descuentos»."""
-    clave = "antiguedad_años" if es_actual else "sin_descuentos"
-    if not (isinstance(p, dict) and "componentes" in p and set(p) <= {"componentes", clave}
+def llega(tiene, meta):
+    """Si un monto llega a la meta, con medio centavo de tolerancia por el redondeo; None si falta alguno."""
+    return None if None in (tiene, meta) else tiene >= meta - 0.005
+
+
+def clave_de(nombre):
+    """El nombre de un componente como se compara entre paquetes: sin mayúsculas ni espacios de sobra."""
+    return nombre.strip().casefold()
+
+
+def comprobar_paquete(p, conceptos, mal, sin_llenar, clase):
+    """Un paquete, comprobado con las reglas de 04/PREF-PAQUETE. clase: "actual", "oferta", "objetivo" o "minimo";
+    conceptos: los de la tabla fiscal; mal: termina con el mensaje; sin_llenar: el mensaje de un monto en null. Junto a
+    "componentes", el paquete actual puede llevar «antiguedad_años», y la oferta, «sin_descuentos» y «no_incluye». El
+    paquete actual de un titular sin empleo es {"sin_paquete_actual": true}, y da None."""
+    if clase == "actual" and isinstance(p, dict) and "sin_paquete_actual" in p:
+        if p != {"sin_paquete_actual": True}:
+            mal("sin_paquete_actual va solo, como true, cuando el titular no tiene empleo; si lo tiene, el bloque "
+                "lleva sus componentes.")
+        return None
+    claves = CLAVES[clase]
+    if not (isinstance(p, dict) and "componentes" in p and set(p) <= {"componentes", *claves}
             and isinstance(p["componentes"], list)):
-        mal(f'debe ser un objeto con la lista de componentes en "componentes" y, si hace falta, "{clave}".')
+        mal('debe ser un objeto con la lista de componentes en "componentes"'
+            + (" y, si hace falta, " + " o ".join(f'"{c}"' for c in sorted(claves)) if claves else "") + ".")
     componentes = p["componentes"]
     nombres = set()
     for i, c in enumerate(componentes, 1):
-        comprobar_componente(c, i, conceptos, mal, sin_llenar, es_actual)
+        comprobar_componente(c, i, conceptos, mal, sin_llenar, clase)
         if c["nombre"] in nombres:
             mal(f"el nombre «{c['nombre']}» se repite; cada componente lleva el suyo.")
         nombres.add(c["nombre"])
@@ -199,7 +256,7 @@ def comprobar_paquete(p, conceptos, mal, sin_llenar, es_actual):
         mal(f"el sueldo base «{bases[0]['nombre']}» debe ser mensual.")
     if bases[0]["concepto"] != "sueldo":
         mal(f"el sueldo base «{bases[0]['nombre']}» debe llevar el concepto \"sueldo\".")
-    if es_actual:
+    if clase == "actual":
         if "antiguedad_años" in p and not es_entero(p["antiguedad_años"]):
             mal("antiguedad_años son los años de servicio cumplidos en el empleo actual, un entero desde 0.")
         prima = any(c["tipo"] == "de_ley" and c["concepto"] == "prima_vacacional" and c["monto"] == LEY
@@ -207,36 +264,50 @@ def comprobar_paquete(p, conceptos, mal, sin_llenar, es_actual):
         if prima and "antiguedad_años" not in p:
             mal("la prima vacacional de ley sigue los días de vacaciones de la antigüedad; anota en "
                 "\"antiguedad_años\" los años de servicio cumplidos que declare el titular.")
-    elif "sin_descuentos" in p:
+    if "sin_descuentos" in p:
         if p["sin_descuentos"] is not True:
             mal("sin_descuentos va solo cuando el reclutador confirmó que no hay descuentos, como true.")
         if any(c["tipo"] == "descuento" for c in componentes):
             mal("dice sin_descuentos y trae descuentos; quita uno de los dos.")
+    if "no_incluye" in p:
+        n = p["no_incluye"]
+        if not (isinstance(n, list) and n and all(map(es_texto, n))):
+            mal("no_incluye es la lista de los nombres de las prestaciones que el reclutador confirmó que la oferta no "
+                "trae, como los lleva el paquete objetivo o el mínimo.")
+        if {clave_de(x) for x in n} & {clave_de(c["nombre"]) for c in componentes}:
+            mal("no_incluye nombra un componente que la oferta sí trae; quita uno de los dos.")
     return p
 
 
-def leer_paquete_actual(raiz, conceptos):
-    """El bloque de 04/PREF-PAQUETE de la copia en raiz, o código 2 si falta o no sirve."""
+def leer_modulo_04(raiz):
+    """La ruta y el texto del 04 de la copia en raiz, o código 2 si no se puede leer."""
     ruta = os.path.join(raiz, "04_PREFERENCIAS_LABORALES.md")
     try:
         with open(ruta, encoding="utf-8") as f:
-            md = f.read()
+            return ruta, f.read()
     except OSError as e:
-        error(f"{ruta}: no se pudo leer el módulo, de donde sale el paquete actual ({e.strerror}).")
-    bloque = bloque_json(seccion(md, "PREF-PAQUETE", "###"))
+        error(f"{ruta}: no se pudo leer el módulo, de donde salen los paquetes actual, objetivo y mínimo "
+              f"({e.strerror}).")
+
+
+def leer_bloque(ruta, md, clase, conceptos):
+    """El bloque de 04 de esa clase («actual», «objetivo» o «minimo»; ver BLOQUES), o código 2 si falta o no
+    sirve."""
+    nombre_seccion, que, como_llenar = BLOQUES[clase]
+    bloque = bloque_json(seccion(md, nombre_seccion, "###"))
     if bloque is None:
-        error(f"{ruta}: falta el bloque del paquete actual (```json) en la sección PREF-PAQUETE, dentro de "
+        error(f"{ruta}: falta el bloque del {que} (```json) en la sección {nombre_seccion}, dentro de "
               "PREF-COMPENSACION.")
 
     def mal(mensaje):
-        error(f"{ruta}, PREF-PAQUETE: {mensaje}")
+        error(f"{ruta}, {nombre_seccion}: {mensaje}")
 
     try:
         p = json.loads(bloque)
     except ValueError as e:
         mal(f"el bloque no es JSON válido ({e}).")
-    return comprobar_paquete(p, conceptos, mal, "el bloque está sin llenar (un monto en null); anota el paquete "
-                                                "actual con lo que diga el titular, como dice 08/EVAL-OFERTA.", True)
+    return comprobar_paquete(p, conceptos, mal, f"el bloque está sin llenar (un monto en null); {como_llenar}.",
+                             clase)
 
 
 def leer_oferta(ruta, conceptos):
@@ -249,7 +320,7 @@ def leer_oferta(ruta, conceptos):
     except ValueError as e:
         error(f"{ruta}: la oferta no es JSON válido ({e}).")
     return comprobar_paquete(p, conceptos, lambda m: error(f"{ruta}, oferta: {m}"),
-                             "un monto está en null; lo que la oferta no aclara va como \"pendiente\".", False)
+                             "un monto está en null; lo que la oferta no aclara va como \"pendiente\".", "oferta")
 
 
 def leer_tabla_fiscal(ruta):
@@ -320,19 +391,21 @@ def regla_bien(c):
     return exento and integra and isinstance(c["tope_prevision_social"], bool)
 
 
-def completar_de_ley(oferta):
-    """Agrega a la oferta el aguinaldo y la prima vacacional que no menciona, en su mínimo de ley, marcados «de ley,
-    no confirmado». Da los conceptos agregados."""
-    componentes = oferta["componentes"]
+def completar_de_ley(paquete, es_oferta=True):
+    """Agrega al paquete el aguinaldo y la prima vacacional que no menciona, en su mínimo de ley; en una oferta,
+    marcados «de ley, no confirmado». Un paquete objetivo o mínimo los cuenta igual, porque la ley los da: con solo el
+    sueldo base, el titular quiere las prestaciones de ley. Da los conceptos agregados."""
+    componentes = paquete["componentes"]
     nombres = {c["nombre"] for c in componentes}
     faltan = [k for k in DE_LEY if not any(c.get("concepto") == k for c in componentes)]
     for concepto in faltan:
         nombre = f"{DE_LEY[concepto]} de ley"
         while nombre in nombres:
-            nombre += " (no confirmado)"
+            nombre += " (no confirmado)" if es_oferta else " (mínimo)"
         componentes.append({"nombre": nombre, "tipo": "de_ley", "concepto": concepto, "periodicidad": "anual",
-                            "monto": LEY, "moneda": "MXN", "fuente": "La oferta no lo menciona: mínimo de ley",
-                            "no_confirmado": True})
+                            "monto": LEY, "moneda": "MXN",
+                            **({"fuente": "La oferta no lo menciona: mínimo de ley", "no_confirmado": True} if es_oferta
+                               else {"fuente": "El paquete no lo menciona: mínimo de ley"})})
     return faltan
 
 
@@ -538,20 +611,20 @@ def minimo_que_cumple(cumple, lo, hi):
     return lo
 
 
-def base_equivalente(oferta, objetivo, fiscal):
+def base_equivalente(oferta, objetivo, fiscal, medida="neto_anual"):
     """El sueldo base mensual bruto mínimo de la oferta, en centavos y con lo demás igual (lo de ley, que depende de
-    la base, se mueve con ella), cuyo neto anual conservador alcanza objetivo; None si otro componente de la oferta
-    deja ese escenario sin total. El neto crece con la base salvo donde un mes pierde el subsidio para el empleo al
-    pasar su límite: ahí baja de golpe. Por eso la búsqueda va por zonas en que los meses con subsidio no cambian, de
-    la base más baja a la más alta, y da la primera base que alcanza."""
+    la base, se mueve con ella), cuyo neto anual conservador (o, con medida, su bruto anual) alcanza objetivo; None si
+    otro componente de la oferta deja ese escenario sin total. El neto crece con la base salvo donde un mes pierde el
+    subsidio para el empleo al pasar su límite: ahí baja de golpe. Por eso la búsqueda va por zonas en que los meses
+    con subsidio no cambian, de la base más baja a la más alta, y da la primera base que alcanza."""
     def lado(centavos):
         return escenario(preparar(con_base(oferta, centavos), fiscal, 1), "conservador", fiscal)
 
-    if lado(0)["neto_anual"] is None:
+    if lado(0)[medida] is None:
         return None
 
     def alcanza(centavos):
-        return lado(centavos)["neto_anual"] >= objetivo - 0.005
+        return llega(lado(centavos)[medida], objetivo)
 
     hi = 100
     while not alcanza(hi) or lado(hi)["meses_con_subsidio"]:
@@ -566,10 +639,10 @@ def base_equivalente(oferta, objetivo, fiscal):
         inicio = fin + 1
 
 
-def pendientes(lado, titulo, es_actual):
-    """Lo que le falta a un lado, en las dos listas: (por preguntar, por decidir). Lo del paquete actual lo decide o lo
-    averigua el titular, así que su lista por preguntar queda vacía; lo de la oferta lo pregunta al reclutador, salvo
-    cuánto cuenta un reembolso."""
+def pendientes(lado, titulo, del_titular):
+    """Lo que le falta a un lado, en las dos listas: (por preguntar, por decidir). Lo de un paquete del titular (el
+    actual, el objetivo o el mínimo) lo decide o lo averigua él, así que su lista por preguntar queda vacía; lo de la
+    oferta lo pregunta al reclutador, salvo cuánto cuenta un reembolso."""
     preguntar, decidir = [], []
     for f in lado["filas"]:
         for falta in f["faltan"]:
@@ -583,7 +656,7 @@ def pendientes(lado, titulo, es_actual):
                 texto = "su monto en bruto (va aparte, fuera de los totales)"
             else:
                 texto = "su monto en bruto"
-            lista = decidir if es_actual or falta == "cuenta" else preguntar
+            lista = decidir if del_titular or falta == "cuenta" else preguntar
             lista.append({"texto": f"{titulo}, «{f['nombre']}»: {texto}", "cambia_resultado": True})
     return preguntar, decidir
 
@@ -597,7 +670,7 @@ def pregunta_de_ley(conceptos):
 def asimetrias(actual, oferta):
     """Avisos de los componentes que, con el mismo nombre, cuentan un porcentaje distinto en cada lado."""
     def porcentajes(lado):
-        return {c["nombre"].strip().casefold(): c for c in lado["componentes"] if c["cuenta"] is not None}
+        return {clave_de(c["nombre"]): c for c in lado["componentes"] if c["cuenta"] is not None}
 
     a, o = porcentajes(actual), porcentajes(oferta)
     return [f"AVISO: «{a[n]['nombre']}» cuenta {a[n]['cuenta']:g} % en el paquete actual y {o[n]['cuenta']:g} % en la "
@@ -612,6 +685,88 @@ def diferencia(actual, oferta):
     return None
 
 
+def presencia(declarado, oferta):
+    """Las prestaciones de un paquete objetivo o mínimo (lo que no es el sueldo base ni de ley, que la ley da), con lo
+    que dice la oferta de cada una, por su nombre: "trae", "no_incluye" (el reclutador confirmó que no) o
+    "sin_confirmar"."""
+    trae = {clave_de(c["nombre"]) for c in oferta["componentes"]}
+    no = {clave_de(n) for n in oferta.get("no_incluye", [])}
+    return [{"nombre": c["nombre"], "con_monto": c["monto"] != CUALQUIERA,
+             "en_la_oferta": "trae" if clave_de(c["nombre"]) in trae
+             else "no_incluye" if clave_de(c["nombre"]) in no else "sin_confirmar"}
+            for c in declarado["componentes"] if not c.get("base") and c["tipo"] != "de_ley"]
+
+
+def lado_declarado(declarado, oferta, fiscal):
+    """Un paquete objetivo o mínimo calculado como un lado: sus prestaciones sin monto no suman al neto, solo se
+    revisan por presencia; lo de ley que no menciona cuenta en su mínimo; las vacaciones son las del primer año,
+    porque es un empleo nuevo."""
+    prestaciones = presencia(declarado, oferta)
+    con_monto = {"componentes": [c for c in declarado["componentes"] if c["monto"] != CUALQUIERA]}
+    completar_de_ley(con_monto, es_oferta=False)
+    lado = calcular(con_monto["componentes"], fiscal, 1)
+    lado["prestaciones"] = prestaciones
+    return lado
+
+
+def objetivo_de_04(objetivo, oferta, lado_oferta, fiscal):
+    """El paquete objetivo de 04 frente a la oferta: su neto, la base de la oferta que lo alcanza en el escenario
+    conservador y si la oferta ya lo alcanza."""
+    lado = lado_declarado(objetivo, oferta, fiscal)
+    meta, tiene = lado["conservador"]["neto_anual"], lado_oferta["conservador"]["neto_anual"]
+    centavos = None if meta is None else base_equivalente(oferta["componentes"], meta, fiscal)
+    return {"origen": "04/PREF-OBJETIVO", **lado, "base_para_objetivo": None if centavos is None else centavos / 100,
+            "alcanza": llega(tiene, meta)}
+
+
+def objetivo_exacto(monto, en, oferta, lado_oferta, fiscal):
+    """Un objetivo dado al comparar, que reemplaza al de 04 en esa comparación, en la base que dice el titular: el
+    sueldo base mensual bruto, el neto mensual o anual o el bruto anual, los tres últimos en el escenario
+    conservador."""
+    if en == "base_mensual":
+        base = next(c["monto"] for c in oferta["componentes"] if c.get("base"))
+        para, alcanza = monto, None if base == PENDIENTE else base >= monto
+    else:
+        medida = "bruto_anual" if en == "bruto_anual" else "neto_anual"
+        meta, tiene = monto * 12 if en == "neto_mensual" else monto, lado_oferta["conservador"][medida]
+        centavos = base_equivalente(oferta["componentes"], meta, fiscal, medida)
+        para = None if centavos is None else centavos / 100
+        alcanza = llega(tiene, meta)
+    return {"origen": "comparación", "monto": monto, "en": en, "base_para_objetivo": para, "alcanza": alcanza}
+
+
+def contra_el_minimo(minimo, oferta, lado_oferta, fiscal):
+    """El paquete mínimo frente a la oferta. La oferta queda bajo el mínimo si su neto anual conservador no llega al
+    del mínimo o si el reclutador confirmó que no trae una de sus prestaciones, que son todas indispensables; queda
+    sin decidir (None) si falta un neto o una prestación sin confirmar."""
+    lado = lado_declarado(minimo, oferta, fiscal)
+    meta, tiene = lado["conservador"]["neto_anual"], lado_oferta["conservador"]["neto_anual"]
+    cumple_neto = llega(tiene, meta)
+    faltan = [x["nombre"] for x in lado["prestaciones"] if x["en_la_oferta"] == "no_incluye"]
+    sin_confirmar = any(x["en_la_oferta"] == "sin_confirmar" for x in lado["prestaciones"])
+    cumple = (False if cumple_neto is False or faltan else None if cumple_neto is None or sin_confirmar else True)
+    return {**lado, "cumple_neto": cumple_neto, "cumple": cumple, "faltan": faltan}
+
+
+def preguntas_de_presencia(minimo, objetivo):
+    """Lo que hay que preguntarle al reclutador de las prestaciones del mínimo y del objetivo que la oferta no
+    menciona, una vez por nombre, primero las del mínimo."""
+    vistas, preguntas = set(), []
+    for lado, donde in ((minimo, "indispensable en el paquete mínimo"), (objetivo, "en el paquete objetivo")):
+        for x in (lado or {}).get("prestaciones", []):
+            if x["en_la_oferta"] == "sin_confirmar" and clave_de(x["nombre"]) not in vistas:
+                vistas.add(clave_de(x["nombre"]))
+                preguntas.append({"texto": f"¿La oferta incluye «{x['nombre']}»? ({donde})", "cambia_resultado": True})
+    return preguntas
+
+
+def avisos_sin_monto(objetivo, minimo):
+    """Avisos de las prestaciones sin monto del objetivo y del mínimo, que no suman a su neto."""
+    return [f"AVISO: «{x['nombre']}» del {que} no tiene monto: solo se revisa si la oferta lo trae, y no suma al neto "
+            f"del {que}." for lado, que in ((objetivo, "paquete objetivo"), (minimo, "paquete mínimo"))
+            for x in (lado or {}).get("prestaciones", []) if not x["con_monto"]]
+
+
 def pesos(x):
     """Un monto como «$12,345.67», o «pendiente»."""
     return "pendiente" if x is None else f"${x:,.2f}"
@@ -620,40 +775,101 @@ def pesos(x):
 PERIODOS = {"mensual": "al mes", "anual": "al año", PAGO_UNICO: "en un solo pago"}
 
 
+def linea_de_escenario(titulo, nombre, e):
+    """Los totales de un lado en un escenario, en una línea."""
+    linea = f"{titulo}, {nombre}: neto mensual {pesos(e['neto_mensual'])} · neto anual {pesos(e['neto_anual'])}"
+    if e["neto_anual"] is not None:
+        linea += (f" (bruto anual {pesos(e['bruto_anual'])}, exento {pesos(e['exento_anual'])}, ISR anual "
+                  f"{pesos(e['isr_anual'])}, IMSS anual {pesos(e['imss_obrero_anual'])}"
+                  + (f", descuentos {pesos(e['descuentos_anual'])}" if e["descuentos_anual"] else "")
+                  + (f", sin contar por cuánto cuenta {pesos(e['no_cuenta_anual'])}" if e["no_cuenta_anual"]
+                     else "") + ")")
+    if e["omite"]:
+        linea += "; omite " + ", ".join(f"«{n}»" for n in e["omite"]) + ", sin monto típico"
+    return linea
+
+
+EN_LA_OFERTA = {"trae": "la oferta lo trae", "no_incluye": "la oferta no lo incluye",
+                "sin_confirmar": "por confirmar con el reclutador"}
+EN_PALABRAS = {"base_mensual": "de sueldo base mensual bruto", "neto_mensual": "neto al mes",
+               "neto_anual": "neto al año", "bruto_anual": "en bruto al año"}
+
+
+def lineas_de_paquetes(res):
+    """Las líneas del paquete objetivo (o del objetivo exacto) y del mínimo frente a la oferta."""
+    lineas, o, m = [], res["objetivo"], res["minimo"]
+    if o["origen"] == "comparación":
+        lineas.append(f"Objetivo de esta comparación: {pesos(o['monto'])} {EN_PALABRAS[o['en']]}; reemplaza al de "
+                      "04/PREF-OBJETIVO.")
+    else:
+        lineas.append(linea_de_escenario("Paquete objetivo", "conservador", o["conservador"]))
+    alcanza = {True: "la oferta ya alcanza el paquete objetivo", False: "la oferta no alcanza el paquete objetivo",
+               None: "sin decidir si la oferta alcanza el paquete objetivo"}[o["alcanza"]]
+    lineas.append("Base para el paquete objetivo (sueldo base mensual bruto de la oferta que lo alcanza, en el "
+                  f"escenario conservador): {pesos(o['base_para_objetivo'])}; {alcanza}.")
+    for lado, titulo in ((o, "Paquete objetivo"), (m, "Paquete mínimo")):
+        if lado.get("prestaciones"):
+            lineas.append(f"{titulo}, prestaciones: " + "; ".join(
+                f"«{x['nombre']}» {EN_LA_OFERTA[x['en_la_oferta']]}" for x in lado["prestaciones"]) + ".")
+    netos = (f"neto anual conservador de la oferta {pesos(res['oferta']['conservador']['neto_anual'])} frente a "
+             f"{pesos(m['conservador']['neto_anual'])} del mínimo")
+    faltan = ", ".join(f"«{n}»" for n in m["faltan"])
+    if m["cumple"]:
+        lineas.append(f"La oferta cumple el paquete mínimo ({netos}).")
+    elif m["cumple"] is False:
+        motivos = ([f"en neto ({netos})"] if m["cumple_neto"] is False else []) + (
+            [f"no incluye {faltan}, indispensable"] if m["faltan"] else [])
+        lineas.append("La oferta queda bajo el paquete mínimo: " + "; ".join(motivos) + ".")
+    else:
+        motivos = (["falta un neto"] if m["cumple_neto"] is None else []) + (
+            ["falta confirmar sus prestaciones indispensables"]
+            if any(x["en_la_oferta"] == "sin_confirmar" for x in m["prestaciones"]) else [])
+        lineas.append(f"Sin decidir si la oferta cumple el paquete mínimo ({netos}; "
+                      + "; ".join(motivos) + ").")
+    return lineas
+
+
 def resumen(res):
     """El resumen en texto: primero los avisos, después los totales de cada lado en cada escenario, la diferencia, la
-    base equivalente, lo que va aparte, lo de ley no confirmado y las dos listas de pendientes."""
+    base equivalente, el paquete objetivo y el mínimo, lo que va aparte, lo de ley no confirmado y las dos listas de
+    pendientes. Sin paquete actual, la oferta sale con su desglose y sin diferencia ni base equivalente."""
     lineas = list(res["avisos"])
     lineas.append(f"Comparación en neto: ISR anual (art. 152) con subsidio para el empleo, exenciones por concepto "
                   f"fiscal, cuota obrera del IMSS y descuentos; datos fiscales de {res['fiscal']['año']}. Escenario "
                   "conservador: los variables en 0; de referencia: con su monto típico.")
-    for clave, titulo in (("actual", "Paquete actual"), ("oferta", "Oferta")):
+    lados = (("actual", "Paquete actual"), ("oferta", "Oferta")) if res["actual"] else (("oferta", "Oferta"),)
+    if not res["actual"]:
+        lineas.append("Sin paquete actual (04/PREF-PAQUETE): valor total de la oferta, sin diferencia ni base "
+                      "equivalente.")
+    for clave, titulo in lados:
         for nombre in ESCENARIOS:
-            e = res[clave][nombre]
-            linea = f"{titulo}, {nombre}: neto mensual {pesos(e['neto_mensual'])} · neto anual {pesos(e['neto_anual'])}"
+            lineas.append(linea_de_escenario(titulo, nombre, res[clave][nombre]))
+    if res["actual"]:
+        partes = []
+        for nombre in ESCENARIOS:
+            d = res["diferencia_porcentaje"][nombre]
+            if d is not None:
+                partes.append(f"{nombre} {d:+.2f} %")
+            elif res["actual"][nombre]["neto_anual"] == 0 and res["oferta"][nombre]["neto_anual"] is not None:
+                partes.append(f"{nombre}: no se calcula, el neto del paquete actual es $0.00")
+            else:
+                partes.append(f"{nombre} pendiente")
+        lineas.append("Diferencia de la oferta: " + " · ".join(partes))
+        lineas.append("Base equivalente (sueldo base mensual bruto de la oferta que iguala el neto anual actual, en el "
+                      "escenario conservador): " + pesos(res["base_equivalente"]))
+    else:
+        for nombre in ESCENARIOS:
+            e = res["oferta"][nombre]
             if e["neto_anual"] is not None:
-                linea += (f" (bruto anual {pesos(e['bruto_anual'])}, exento {pesos(e['exento_anual'])}, ISR anual "
-                          f"{pesos(e['isr_anual'])}, IMSS anual {pesos(e['imss_obrero_anual'])}"
-                          + (f", descuentos {pesos(e['descuentos_anual'])}" if e["descuentos_anual"] else "")
-                          + (f", sin contar por cuánto cuenta {pesos(e['no_cuenta_anual'])}" if e["no_cuenta_anual"]
-                             else "") + ")")
-            if e["omite"]:
-                linea += "; omite " + ", ".join(f"«{n}»" for n in e["omite"]) + ", sin monto típico"
-            lineas.append(linea)
-    partes = []
-    for nombre in ESCENARIOS:
-        d = res["diferencia_porcentaje"][nombre]
-        if d is not None:
-            partes.append(f"{nombre} {d:+.2f} %")
-        elif res["actual"][nombre]["neto_anual"] == 0 and res["oferta"][nombre]["neto_anual"] is not None:
-            partes.append(f"{nombre}: no se calcula, el neto del paquete actual es $0.00")
-        else:
-            partes.append(f"{nombre} pendiente")
-    lineas.append("Diferencia de la oferta: " + " · ".join(partes))
-    lineas.append("Base equivalente (sueldo base mensual bruto de la oferta que iguala el neto anual actual, en el "
-                  "escenario conservador): " + pesos(res["base_equivalente"]))
+                lineas.append(f"Desglose de la oferta, {nombre}, en bruto al año: "
+                              + "; ".join(f"«{c['nombre']}» {pesos(c['anual'])}" for c in e["componentes"]) + ".")
+        if res["oferta"]["conservador"]["neto_anual"] is None:
+            lineas.append("Desglose de la oferta, en bruto por periodo: " + "; ".join(
+                f"«{c['nombre']}» {pesos(c['monto_usado'])} {PERIODOS[c['periodicidad']]}"
+                for c in res["oferta"]["componentes"]) + ".")
+    lineas += lineas_de_paquetes(res)
     aparte = [f"{titulo}, «{t['nombre']}»: {pesos(t['monto'])} {PERIODOS[t['periodicidad']]}, duración: {t['duracion']}"
-              for clave, titulo in (("actual", "Paquete actual"), ("oferta", "Oferta")) for t in res[clave]["aparte"]]
+              for clave, titulo in lados for t in res[clave]["aparte"]]
     if aparte:
         lineas.append("Aparte, fuera de los totales (en bruto): " + "; ".join(aparte) + ".")
     de_ley = [c for c in res["oferta"]["componentes"] if c.get("no_confirmado")]
@@ -692,20 +908,43 @@ def salida_en_utf8():
             flujo.reconfigure(encoding="utf-8")
 
 
+def monto_objetivo(texto):
+    """El monto de --objetivo: una cifra en bruto o en neto, sin signos ni comas, desde 0."""
+    try:
+        x = float(texto)
+    except ValueError:
+        x = None
+    if x is None or not es_monto(x):
+        raise argparse.ArgumentTypeError(f"debe ser una cifra desde 0, sin signos ni comas; dice {texto!r}")
+    return x
+
+
 def main():
     salida_en_utf8()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("oferta", help="archivo JSON de la oferta, en el directorio temporal de la sesión (08/EVAL-OFERTA)")
     ap.add_argument("--salida", help="archivo JSON con el resultado completo, en el directorio temporal de la sesión")
     ap.add_argument("--copia", metavar="CARPETA", help="leer el 04 de otra copia (por defecto, la del script)")
+    ap.add_argument("--objetivo", metavar="MONTO", type=monto_objetivo,
+                    help="un objetivo exacto para esta comparación, que reemplaza al paquete objetivo de 04; va con "
+                         "--objetivo-base")
+    ap.add_argument("--objetivo-base", choices=BASES_OBJETIVO,
+                    help="en qué base dio el titular el objetivo exacto: sueldo base mensual bruto, neto al mes, neto "
+                         "al año o bruto al año")
     a = ap.parse_args()
+    if (a.objetivo is None) != (a.objetivo_base is None):
+        ap.error("--objetivo y --objetivo-base van juntos: el monto y la base en que lo dio el titular")
     raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     if a.copia is not None:
         if not os.path.isdir(a.copia):
             ap.error(f"--copia: {a.copia!r} no existe o no es una carpeta")
         raiz = os.path.abspath(a.copia)
     fiscal = leer_tabla_fiscal(TABLA_FISCAL)
-    actual = leer_paquete_actual(raiz, fiscal["conceptos"])
+    ruta_04, md = leer_modulo_04(raiz)
+    actual = leer_bloque(ruta_04, md, "actual", fiscal["conceptos"])
+    # Un objetivo exacto reemplaza al de 04, que entonces no hace falta
+    objetivo = None if a.objetivo is not None else leer_bloque(ruta_04, md, "objetivo", fiscal["conceptos"])
+    minimo = leer_bloque(ruta_04, md, "minimo", fiscal["conceptos"])
     oferta = leer_oferta(a.oferta, fiscal["conceptos"])
     no_confirmados = completar_de_ley(oferta)
 
@@ -714,34 +953,51 @@ def main():
     if fiscal["año"] != año:
         avisos.append(f"AVISO: los datos fiscales son de {fiscal['año']} y estamos en {año}; el cálculo usa los de "
                       f"{fiscal['año']}. Actualiza la copia con `/actualizar` cuando haya una versión con los de {año}.")
-    # Las vacaciones del paquete actual siguen la antigüedad del titular; las de la oferta, el primer año
-    lado_actual = calcular(actual["componentes"], fiscal, actual.get("antiguedad_años", 1))
     lado_oferta = calcular(oferta["componentes"], fiscal, 1)
-    avisos += asimetrias(lado_actual, lado_oferta)
-    sin_ley = [DE_LEY[k].lower() for k in DE_LEY if not any(c.get("concepto") == k for c in actual["componentes"])]
-    if sin_ley:
-        avisos.append(f"AVISO: el paquete actual no trae {' ni '.join(sin_ley)}, y la oferta sí los cuenta, al menos en "
-                      "su mínimo de ley; si el titular los recibe, anótalos en el bloque de 04, con \"monto\": \"ley\" "
-                      "si son de ley.")
-    base = None
-    neto_actual = lado_actual["conservador"]["neto_anual"]
-    if neto_actual is not None:
-        centavos = base_equivalente(oferta["componentes"], neto_actual, fiscal)
-        base = None if centavos is None else centavos / 100
-    _, decidir_actual = pendientes(lado_actual, "Paquete actual", True)
+    lado_actual, base = None, None
+    if actual is not None:
+        # Las vacaciones del paquete actual siguen la antigüedad del titular; las de la oferta, el primer año
+        lado_actual = calcular(actual["componentes"], fiscal, actual.get("antiguedad_años", 1))
+        avisos += asimetrias(lado_actual, lado_oferta)
+        sin_ley = [DE_LEY[k].lower() for k in DE_LEY
+                   if not any(c.get("concepto") == k for c in actual["componentes"])]
+        if sin_ley:
+            avisos.append(f"AVISO: el paquete actual no trae {' ni '.join(sin_ley)}, y la oferta sí los cuenta, al "
+                          "menos en su mínimo de ley; si el titular los recibe, anótalos en el bloque de 04, con "
+                          "\"monto\": \"ley\" si son de ley.")
+        neto_actual = lado_actual["conservador"]["neto_anual"]
+        if neto_actual is not None:
+            centavos = base_equivalente(oferta["componentes"], neto_actual, fiscal)
+            base = None if centavos is None else centavos / 100
+    if objetivo is None:
+        lado_objetivo = objetivo_exacto(a.objetivo, a.objetivo_base, oferta, lado_oferta, fiscal)
+    else:
+        lado_objetivo = objetivo_de_04(objetivo, oferta, lado_oferta, fiscal)
+    lado_minimo = contra_el_minimo(minimo, oferta, lado_oferta, fiscal)
+    avisos += avisos_sin_monto(lado_objetivo, lado_minimo)
+
+    decidir_actual = [] if lado_actual is None else pendientes(lado_actual, "Paquete actual", True)[1]
     por_preguntar, decidir_oferta = pendientes(lado_oferta, "Oferta", False)
     if not oferta.get("sin_descuentos") and not any(c["tipo"] == "descuento" for c in oferta["componentes"]):
         por_preguntar.append({"texto": PREGUNTA_DESCUENTOS, "cambia_resultado": True})
     if no_confirmados:
         por_preguntar.append({"texto": pregunta_de_ley(no_confirmados), "cambia_resultado": True})
-    por_decidir = decidir_actual + decidir_oferta
+    por_preguntar += preguntas_de_presencia(lado_minimo, lado_objetivo)
+    # Lo que le falta al objetivo o al mínimo lo decide el titular, como lo de su paquete actual
+    por_decidir = decidir_actual + decidir_oferta + [
+        p for lado, titulo in ((lado_objetivo, "Paquete objetivo"), (lado_minimo, "Paquete mínimo")) if "filas" in lado
+        for p in pendientes(lado, titulo, True)[1]]
     res = {"script": f"herramientas/comparar_oferta.py v{VERSION}",
            "fiscal": {"año": fiscal["año"], "fuente": fiscal.get("fuente")},
            "avisos": avisos,
-           "diferencia_porcentaje": {e: diferencia(lado_actual[e]["neto_anual"], lado_oferta[e]["neto_anual"])
+           "diferencia_porcentaje": {e: None if lado_actual is None
+                                     else diferencia(lado_actual[e]["neto_anual"], lado_oferta[e]["neto_anual"])
                                      for e in ESCENARIOS},
-           "actual": para_la_salida(lado_actual), "oferta": para_la_salida(lado_oferta),
-           "base_equivalente": base, "por_preguntar": por_preguntar, "por_decidir": por_decidir}
+           "actual": None if lado_actual is None else para_la_salida(lado_actual),
+           "oferta": para_la_salida(lado_oferta), "base_equivalente": base,
+           "base_para_objetivo": lado_objetivo["base_para_objetivo"],
+           "objetivo": para_la_salida(lado_objetivo) if "filas" in lado_objetivo else lado_objetivo,
+           "minimo": para_la_salida(lado_minimo), "por_preguntar": por_preguntar, "por_decidir": por_decidir}
     if a.salida:
         try:
             with open(a.salida, "w", encoding="utf-8") as f:

@@ -1,6 +1,6 @@
 # 04 — Preferencias laborales
 
-**Versión:** 1.6 — 2026-11-29 — Paquete actual (PREF-PAQUETE): tipos de componente (especie, reembolso, variable, temporal, de ley y descuento), cuánto cuenta cada uno y la antigüedad para las vacaciones de ley.
+**Versión:** 1.7 — 2026-11-29 — Compensación (PREF-COMPENSACION): el objetivo y el mínimo pasan a ser los paquetes objetivo (PREF-OBJETIVO) y mínimo (PREF-MINIMO), con bloques como el del paquete actual; su sueldo base bruto mensual se compara con las vacantes. El paquete actual puede declarar que el titular no tiene empleo.
 **Estado:** plantilla sin llenar. Lo llena el paso 4 de `/configurar` (Preferencias) con las respuestas del titular; el bloque de PREF-UBICACION no trae valores.
 
 ## PREF-USO — Interpretación
@@ -228,13 +228,15 @@ Modalidades que acepta (presencial, híbrido, remoto) y el orden en que las pref
 - **Asistencia presencial:** «pendiente»: máximo de días por semana en la oficina que acepta en presencial o híbrido. Es un máximo aceptable, no una preferencia ni una redefinición de híbrido.
 - Registrar por separado la modalidad declarada por la vacante y la asistencia efectiva. Si la vacante no publica días o sede, el dato queda pendiente.
 
-## PREF-COMPENSACION — Objetivo y mínimo
+## PREF-COMPENSACION — Paquete objetivo y mínimo
+
+El titular declara dos paquetes: el **paquete objetivo**, lo que busca, y el **paquete mínimo**, por debajo del cual no acepta. Cada uno es un sueldo base bruto mensual más las prestaciones que quiere, o sin las que no acepta; con solo el sueldo base, quiere las prestaciones de ley. El sueldo base bruto de cada paquete es el que se compara con las vacantes (08/EVAL-CONDICIONES), porque casi nunca publican más; el paquete completo, con una oferta (08/EVAL-OFERTA).
 
 | Concepto | Registro | Fuerza |
 | --- | --- | --- |
-| Objetivo | «pendiente» | Deseado |
-| Mínimo | «pendiente» | Indispensable: por debajo de este monto no acepta |
-| Base | «pendiente»: bruto o neto, periodicidad (mensual, anual u otra) y qué incluye (sueldo base, bonos, prestaciones) | Las cifras de las vacantes se comparan sobre esta base; no se suman componentes que la base excluye para alcanzar el mínimo |
+| Paquete objetivo | Su bloque (PREF-OBJETIVO) | Deseado |
+| Paquete mínimo | Su bloque (PREF-MINIMO) | Indispensable. Una vacante cuyo sueldo, llevado a la base, no llega al sueldo base del mínimo no se acepta; sus prestaciones no descartan vacantes, porque casi ninguna las publica. Una oferta no se acepta si queda bajo el mínimo en neto o si no trae una de sus prestaciones |
+| Base | Sueldo base bruto mensual: el componente `"base": true` de cada bloque | Las cifras de las vacantes se llevan a esta base; no se suman bonos ni prestaciones para alcanzar el mínimo |
 | Moneda | La del bloque de PREF-UBICACION. «pendiente»: si acepta pagos en otras monedas | |
 
 **Cómo comparar:**
@@ -244,9 +246,58 @@ Modalidades que acepta (presencial, híbrido, remoto) y el orden en que las pref
 - **Sueldo no publicado:** registrar «compensación pendiente de conocer» y evaluar el resto. La falta del dato no prueba que cumpla ni que incumpla.
 - **Datos incompletos:** solo comparar cuando estén claras moneda, periodicidad, bruto o neto y componentes; si no, dejarlo pendiente. No estimar sueldos por empresa, título o nivel.
 
+### PREF-OBJETIVO — Paquete objetivo
+
+El paquete que busca el titular. Su bloque tiene la estructura de PREF-PAQUETE, con los mismos campos y tipos de componente, y lo lee la calculadora de ofertas para dar el sueldo base que necesita una oferta para alcanzarlo. No trae valores: lo llena el paso 4 de `/configurar` con lo que diga el titular. Un script que lo encuentre sin llenar (un monto en `null`) se detiene con un mensaje.
+
+```json
+{
+  "componentes": [
+    {
+      "nombre": "Sueldo base",
+      "base": true,
+      "tipo": "efectivo",
+      "concepto": "sueldo",
+      "periodicidad": "mensual",
+      "monto": null,
+      "moneda": "MXN",
+      "fuente": null
+    }
+  ]
+}
+```
+
+### PREF-MINIMO — Paquete mínimo
+
+El paquete por debajo del cual el titular no acepta. Cada prestación que lleve es indispensable: una oferta sin ella queda bajo el mínimo. Su bloque tiene la estructura de PREF-PAQUETE y no trae valores; lo llena el paso 4 de `/configurar`.
+
+```json
+{
+  "componentes": [
+    {
+      "nombre": "Sueldo base",
+      "base": true,
+      "tipo": "efectivo",
+      "concepto": "sueldo",
+      "periodicidad": "mensual",
+      "monto": null,
+      "moneda": "MXN",
+      "fuente": null
+    }
+  ]
+}
+```
+
+**Reglas de los dos bloques:** las del bloque de PREF-PAQUETE, con estas diferencias:
+
+- **Lo que el titular declara:** los montos son los que dice el titular, así que ninguno va `"pendiente"`. Una prestación que quiere sin decir cuánto («quiero vales») lleva `"monto": "cualquiera"`: la calculadora solo revisa si la oferta la trae y avisa que no suma al neto del paquete. El sueldo base y los componentes de ley siempre llevan su cifra o `"ley"`.
+- **Lo de ley:** el aguinaldo y la prima vacacional pueden faltar; la calculadora los cuenta en su mínimo de ley, con las vacaciones del primer año, porque es un empleo nuevo. Si el titular quiere más, van con su cifra.
+- **Sin descuentos ni antigüedad:** no llevan descuentos ni `"antiguedad_años"`.
+- **Nombres:** una prestación lleva el nombre con que se buscará en la oferta, como «Vales de despensa» o «Seguro de gastos médicos mayores».
+
 ### PREF-PAQUETE — Paquete actual
 
-La compensación completa que recibe hoy el titular, componente por componente. Solo sirve para comparar una oferta (08/EVAL-OFERTA), normalmente porque sus prestaciones superan las de ley; no filtra vacantes. El bloque de abajo es su única autoridad: lo lee la calculadora de ofertas (`herramientas/comparar_oferta.py`). No trae valores: el agente lo llena con lo que diga el titular, a más tardar la primera vez que pida comparar una oferta. Un script que lo encuentre sin llenar (un monto en `null`) se detiene con un mensaje.
+La compensación completa que recibe hoy el titular, componente por componente. Solo sirve para comparar una oferta (08/EVAL-OFERTA), normalmente porque sus prestaciones superan las de ley; no filtra vacantes. El bloque de abajo es su única autoridad: lo lee la calculadora de ofertas (`herramientas/comparar_oferta.py`). No trae valores: el agente lo llena con lo que diga el titular, a más tardar la primera vez que pida comparar una oferta. Un script que lo encuentre sin llenar (un monto en `null`) se detiene con un mensaje. Si el titular no tiene empleo, el bloque es `{"sin_paquete_actual": true}`, y la calculadora da el valor total de la oferta y su comparación con los paquetes objetivo y mínimo.
 
 ```json
 {
@@ -269,12 +320,12 @@ La compensación completa que recibe hoy el titular, componente por componente. 
 
 | Campo | Qué lleva |
 | --- | --- |
-| `nombre` | Cómo lo llama el titular o su recibo de nómina, como «Sueldo base» o «Bono anual garantizado». No se repite en el paquete. El mismo componente lleva el mismo nombre en el paquete actual y en la oferta |
+| `nombre` | Cómo lo llama el titular o su recibo de nómina, como «Sueldo base» o «Bono anual garantizado». No se repite en el paquete. El mismo componente lleva el mismo nombre en todos los paquetes y en la oferta: la calculadora los empareja por su nombre, sin distinguir mayúsculas |
 | `base` | `true` solo en el sueldo base, que es un efectivo mensual; los demás componentes no llevan el campo. La base equivalente mueve solo este componente de la oferta (08/EVAL-OFERTA) |
 | `tipo` | Uno de la tabla de tipos de abajo |
 | `concepto` | Su concepto fiscal, de la lista de abajo, como lo llame el recibo de nómina o la oferta. Decide qué parte paga ISR y qué parte cuenta para la cuota del IMSS; ni el titular ni el agente escriben la parte exenta. Un temporal y un descuento no lo llevan |
 | `periodicidad` | `"mensual"` o `"anual"`; un temporal puede ser también `"unica"`, un solo pago, y uno de ley es siempre `"anual"` |
-| `monto` | Lo que se paga en cada periodo, en bruto, en cifras con punto decimal, sin comas ni signos. `"pendiente"` si el titular todavía no lo sabe en bruto: un sueldo que solo conoce en neto queda pendiente hasta tener su recibo de nómina. Un variable lleva su monto típico, y uno de ley puede llevar `"ley"` (ver la tabla de tipos) |
+| `monto` | Lo que se paga en cada periodo, en bruto, en cifras con punto decimal, sin comas ni signos. `"pendiente"` si el titular todavía no lo sabe en bruto: un sueldo que solo conoce en neto queda pendiente hasta tener su recibo de nómina. Un variable lleva su monto típico, y uno de ley puede llevar `"ley"` (ver la tabla de tipos). En el paquete objetivo y el mínimo, `"cualquiera"` en lugar de `"pendiente"` (PREF-COMPENSACION) |
 | `moneda` | `"MXN"` |
 | `fuente` | La declaración del titular, `PREF-U##` (PREF-FUENTES), con el recibo de nómina si lo dio |
 | `duracion` | Solo en un temporal: cuánto dura, con las palabras del titular, como «12 meses» o «al firmar» |
@@ -317,7 +368,7 @@ La compensación completa que recibe hoy el titular, componente por componente. 
 - El aguinaldo y la prima vacacional van siempre, aunque sean de ley: la calculadora cuenta los de ley en una oferta que no los menciona, y avisa si faltan aquí.
 - Si la prima vacacional es de ley (`"monto": "ley"`), el bloque lleva junto a `"componentes"` el campo `"antiguedad_años"`: los años de servicio cumplidos en el empleo actual, que declare el titular, como un entero. Menos de un año cuenta como el primero.
 
-**Excepción a «Cómo comparar»:** la calculadora compara una oferta contra este paquete en neto, con el ISR anual y la cuota obrera del IMSS calculados con la ley vigente en México (ADR 0015). Lleva cada lado de bruto a neto, que «Cómo comparar» no permite. La excepción vale solo para ofertas: las vacantes se comparan como dice arriba.
+**Excepción a «Cómo comparar»:** la calculadora compara una oferta contra este paquete y contra los paquetes objetivo y mínimo en neto, con el ISR anual y la cuota obrera del IMSS calculados con la ley vigente en México (ADR 0015). Lleva cada lado de bruto a neto, que «Cómo comparar» no permite. La excepción vale solo para ofertas: las vacantes se comparan como dice arriba.
 
 ## PREF-CONTRATACION — Duración y relación
 

@@ -122,11 +122,27 @@ def textos(pendientes):
     return [p["texto"] for p in pendientes]
 
 
-def modulo_04(bloque):
-    texto = bloque if isinstance(bloque, str) else json.dumps(bloque, ensure_ascii=False, indent=2)
-    return ("# 04 — Preferencias laborales\n\n## PREF-COMPENSACION — Objetivo y mínimo\n\nTabla.\n\n"
-            f"### PREF-PAQUETE — Paquete actual\n\nPaquete.\n\n```json\n{texto}\n```\n\n**Campos.**\n\n"
+def como_json(bloque):
+    return bloque if isinstance(bloque, str) else json.dumps(bloque, ensure_ascii=False, indent=2)
+
+
+# Los paquetes objetivo y mínimo de las pruebas que no los revisan: solo un sueldo base de 0, que cualquier oferta
+# alcanza, sin prestaciones que preguntar
+NEUTRO = paquete(0)
+
+
+def modulo_04(actual, objetivo=NEUTRO, minimo=NEUTRO):
+    return ("# 04 — Preferencias laborales\n\n## PREF-COMPENSACION — Paquete objetivo y mínimo\n\nTabla.\n\n"
+            f"### PREF-OBJETIVO — Paquete objetivo\n\nObjetivo.\n\n```json\n{como_json(objetivo)}\n```\n\n"
+            f"### PREF-MINIMO — Paquete mínimo\n\nMínimo.\n\n```json\n{como_json(minimo)}\n```\n\n"
+            f"### PREF-PAQUETE — Paquete actual\n\nPaquete.\n\n```json\n{como_json(actual)}\n```\n\n**Campos.**\n\n"
             "## PREF-CONTRATACION — Duración\n\nOtra.\n")
+
+
+def llenar(modulo, seccion, bloque):
+    """El módulo con el bloque ```json de la sección `### seccion` cambiado por bloque."""
+    return re.sub(rf"(^### {seccion}\b.*?^```json\n).*?(^```)",
+                  lambda m: m.group(1) + como_json(bloque) + "\n" + m.group(2), modulo, count=1, flags=re.M | re.S)
 
 
 class CopiaFicticia(unittest.TestCase):
@@ -146,10 +162,11 @@ class CopiaFicticia(unittest.TestCase):
         (self.dir / "herramientas" / "fiscal_mx.json").write_text(json.dumps(tabla, ensure_ascii=False),
                                                                   encoding="utf-8")
 
-    def correr(self, actual, oferta, *argumentos, terminal=None):
+    def correr(self, actual, oferta, *argumentos, terminal=None, objetivo=NEUTRO, minimo=NEUTRO):
         """Escribe el 04 (si actual no es None) y la oferta, y corre el script de la copia con --copia y --salida."""
         if actual is not None:
-            (self.dir / "04_PREFERENCIAS_LABORALES.md").write_text(modulo_04(actual), encoding="utf-8")
+            (self.dir / "04_PREFERENCIAS_LABORALES.md").write_text(modulo_04(actual, objetivo, minimo),
+                                                                   encoding="utf-8")
         self.oferta_ruta.write_text(oferta if isinstance(oferta, str) else json.dumps(oferta, ensure_ascii=False),
                                     encoding="utf-8")
         lanzador = [] if terminal is None else ["-c", LECTOR_CP1252]
@@ -158,8 +175,8 @@ class CopiaFicticia(unittest.TestCase):
                                "--salida", str(self.salida), *argumentos],
                               capture_output=True, text=True, encoding="utf-8", timeout=60)
 
-    def resultado(self, actual, oferta, codigo=0, **opciones):
-        r = self.correr(actual, oferta, **opciones)
+    def resultado(self, actual, oferta, codigo=0, argumentos=(), **opciones):
+        r = self.correr(actual, oferta, *argumentos, **opciones)
         self.assertEqual(r.returncode, codigo, r.stdout + r.stderr)
         self.assertNotIn("Traceback", r.stderr)
         return json.loads(self.salida.read_text(encoding="utf-8")), r.stdout
@@ -292,9 +309,16 @@ class NoCalcula(CopiaFicticia):
     def test_con_el_bloque_sin_llenar_como_en_la_plantilla(self):
         self.assertNoCalcula(self.correr(paquete(None), paquete(1000)), "PREF-PAQUETE", "sin llenar")
 
-    def test_el_bloque_de_la_plantilla_real_esta_sin_llenar(self):
-        shutil.copy(RAIZ / "04_PREFERENCIAS_LABORALES.md", self.dir)
+    def test_los_bloques_de_la_plantilla_real_estan_sin_llenar(self):
+        modulo = (RAIZ / "04_PREFERENCIAS_LABORALES.md").read_text(encoding="utf-8")
+        ruta = self.dir / "04_PREFERENCIAS_LABORALES.md"
+        ruta.write_text(modulo, encoding="utf-8")
         self.assertNoCalcula(self.correr(None, paquete(1000)), "PREF-PAQUETE", "sin llenar")
+        # Con el paquete actual lleno, se detiene en el objetivo; con el objetivo lleno, en el mínimo
+        for seccion, siguiente in (("PREF-PAQUETE", "PREF-OBJETIVO"), ("PREF-OBJETIVO", "PREF-MINIMO")):
+            modulo = llenar(modulo, seccion, paquete(1000))
+            ruta.write_text(modulo, encoding="utf-8")
+            self.assertNoCalcula(self.correr(None, paquete(1000)), siguiente, "sin llenar")
 
     def test_con_el_bloque_que_no_cumple_sus_reglas(self):
         casos = {
@@ -781,6 +805,221 @@ class ListasDePendientes(CopiaFicticia):
         lineas = resumen.splitlines()
         self.assertTrue(any(l.startswith("Por preguntar al reclutador: ") for l in lineas))
         self.assertTrue(any(l.startswith("Por decidir: ") for l in lineas))
+
+
+def sin_monto(nombre, concepto="prevision_social", tipo="especie"):
+    """Una prestación de un paquete objetivo o mínimo que solo se revisa por presencia."""
+    return de_tipo(nombre, tipo, "cualquiera", concepto=concepto)
+
+
+VALES = con_concepto("Vales de despensa", 2000, "vales_despensa")
+SGMM = "Seguro de gastos médicos mayores"
+
+
+class PaqueteObjetivo(CopiaFicticia):
+    def test_da_la_base_que_alcanza_el_neto_del_objetivo(self):
+        # Objetivo: 15,000 al mes = 180,000; ISR 10,000 + 0.2 x 80,000 = 26,000; neto 154,000. Oferta: B + vales de
+        # 2,000 al mes, exentos: 12B + 24,000 - (10,000 + 0.2 (12B - 100,000)) = 9.6B + 34,000 = 154,000 → B = 12,500
+        res, resumen = self.resultado(un_actual(10000), una_oferta(10000, VALES), objetivo=paquete(15000))
+        self.assertEqual(res["objetivo"]["conservador"]["neto_anual"], 154000)
+        self.assertEqual(res["base_para_objetivo"], 12500)
+        self.assertFalse(res["objetivo"]["alcanza"])
+        self.assertIn("Base para el paquete objetivo", resumen)
+        self.assertIn("$12,500.00", resumen)
+
+    def test_con_solo_el_sueldo_base_cuenta_las_prestaciones_de_ley(self):
+        # Con la tabla de ley, un objetivo de 30,000 sin aguinaldo ni prima vacacional los cuenta en su mínimo, como
+        # la oferta: la misma base lo alcanza
+        self.tabla(TABLA_CON_LEY)
+        res, _ = self.resultado(un_actual(30000), una_oferta(20000), objetivo=paquete(30000))
+        self.assertEqual(res["base_para_objetivo"], 30000)
+        self.assertEqual(res["avisos"], [])
+
+    def test_una_prestacion_con_monto_suma_al_neto_y_se_pregunta_si_la_oferta_la_trae(self):
+        # Objetivo: 12,000 + vales de 2,000: bruto 168,000, gravado 144,000; ISR 18,800; neto 149,200. Oferta sin
+        # vales: 9.6B + 10,000 = 149,200 → B = 14,500
+        res, resumen = self.resultado(un_actual(10000), una_oferta(10000), codigo=1,
+                                      objetivo=paquete(12000, VALES))
+        self.assertEqual(res["objetivo"]["conservador"]["neto_anual"], 149200)
+        self.assertEqual(res["base_para_objetivo"], 14500)
+        self.assertEqual(res["objetivo"]["prestaciones"],
+                         [{"nombre": "Vales de despensa", "con_monto": True, "en_la_oferta": "sin_confirmar"}])
+        self.assertEqual(textos(res["por_preguntar"]),
+                         ["¿La oferta incluye «Vales de despensa»? (en el paquete objetivo)"])
+        self.assertIn("«Vales de despensa»", resumen)
+
+    def test_una_prestacion_sin_monto_solo_se_revisa_por_presencia_y_no_suma_al_neto(self):
+        objetivo = paquete(15000, sin_monto("Vales de despensa", "vales_despensa"))
+        res, resumen = self.resultado(un_actual(10000), una_oferta(10000, VALES), objetivo=objetivo)
+        # Los vales sin monto no suman: el neto del objetivo es el de sus 15,000, 154,000
+        self.assertEqual(res["objetivo"]["conservador"]["neto_anual"], 154000)
+        self.assertEqual(res["base_para_objetivo"], 12500)
+        self.assertEqual(res["objetivo"]["prestaciones"],
+                         [{"nombre": "Vales de despensa", "con_monto": False, "en_la_oferta": "trae"}])
+        aviso = [a for a in res["avisos"] if "Vales de despensa" in a]
+        self.assertEqual(len(aviso), 1)
+        self.assertIn("no suma al neto del paquete objetivo", aviso[0])
+        self.assertIn(aviso[0], resumen)
+        self.assertEqual(res["por_preguntar"], [])
+
+    def test_la_oferta_que_lo_alcanza(self):
+        res, resumen = self.resultado(un_actual(10000), una_oferta(16000), objetivo=paquete(15000))
+        self.assertTrue(res["objetivo"]["alcanza"])
+        self.assertIn("alcanza el paquete objetivo", resumen)
+
+
+class ObjetivoExacto(CopiaFicticia):
+    def test_reemplaza_al_de_04_en_la_base_que_diga_el_titular(self):
+        # Oferta: 10,000 al mes, neto 9.6B + 10,000. 11,000 netos al mes = 132,000 al año → B = 12,708.333...,
+        # redondeada hacia arriba al centavo; 180,000 brutos al año → 12B = 180,000 → B = 15,000
+        casos = {"neto_mensual": (11000, 12708.34), "neto_anual": (132000, 12708.34), "bruto_anual": (180000, 15000),
+                 "base_mensual": (13000, 13000)}
+        for base, (monto, esperada) in casos.items():
+            with self.subTest(base):
+                res, resumen = self.resultado(un_actual(10000), una_oferta(10000),
+                                              argumentos=("--objetivo", str(monto), "--objetivo-base", base),
+                                              objetivo=paquete(50000, sin_monto("Gimnasio")))
+                self.assertEqual(res["base_para_objetivo"], esperada)
+                self.assertEqual(res["objetivo"]["origen"], "comparación")
+                self.assertEqual((res["objetivo"]["monto"], res["objetivo"]["en"]), (monto, base))
+                self.assertFalse(res["objetivo"]["alcanza"])
+                # Las prestaciones del objetivo de 04 tampoco cuentan
+                self.assertEqual(res["avisos"], [])
+                self.assertIn("reemplaza al de 04", resumen)
+
+    def test_no_pide_el_objetivo_de_04(self):
+        res, _ = self.resultado(un_actual(10000), una_oferta(10000), objetivo=paquete(None),
+                                argumentos=("--objetivo", "8000", "--objetivo-base", "neto_mensual"))
+        self.assertTrue(res["objetivo"]["alcanza"])
+
+    def test_sin_su_base_o_con_un_monto_que_no_es_cifra_no_calcula(self):
+        for argumentos in (("--objetivo", "8000"), ("--objetivo-base", "neto_mensual"),
+                           ("--objetivo", "mil", "--objetivo-base", "neto_mensual"),
+                           ("--objetivo", "-1", "--objetivo-base", "neto_mensual"),
+                           ("--objetivo", "8000", "--objetivo-base", "neto_quincenal")):
+            with self.subTest(argumentos):
+                self.assertNoCalcula(self.correr(un_actual(10000), una_oferta(10000), *argumentos), "--objetivo")
+
+
+class PaqueteMinimo(CopiaFicticia):
+    def test_la_oferta_bajo_el_minimo_en_neto(self):
+        # Mínimo: 12,000 al mes, neto 125,200. Oferta: 11,000 = 132,000; ISR 16,400; neto 115,600
+        res, resumen = self.resultado(un_actual(10000), una_oferta(11000), minimo=paquete(12000))
+        m = res["minimo"]
+        self.assertEqual(m["conservador"]["neto_anual"], 125200)
+        self.assertEqual((m["cumple_neto"], m["cumple"], m["faltan"]), (False, False, []))
+        linea = next(l for l in resumen.splitlines() if l.startswith("La oferta queda bajo"))
+        self.assertIn("queda bajo el paquete mínimo", linea)
+        self.assertIn("$115,600.00", linea)
+        self.assertIn("$125,200.00", linea)
+
+    def test_la_oferta_que_lo_cumple(self):
+        res, resumen = self.resultado(un_actual(10000), una_oferta(12000), minimo=paquete(12000))
+        self.assertEqual((res["minimo"]["cumple_neto"], res["minimo"]["cumple"]), (True, True))
+        self.assertIn("cumple el paquete mínimo", resumen)
+
+    def test_una_prestacion_indispensable_que_la_oferta_no_menciona_se_pregunta(self):
+        minimo = paquete(10000, sin_monto(SGMM))
+        res, resumen = self.resultado(un_actual(10000), una_oferta(12000), codigo=1, minimo=minimo)
+        self.assertEqual((res["minimo"]["cumple_neto"], res["minimo"]["cumple"]), (True, None))
+        self.assertEqual(textos(res["por_preguntar"]), [f"¿La oferta incluye «{SGMM}»? (indispensable en el paquete "
+                                                        "mínimo)"])
+        self.assertIn("Sin decidir si la oferta cumple el paquete mínimo (", resumen)
+
+    def test_la_oferta_bajo_el_minimo_porque_no_incluye_una_prestacion_indispensable(self):
+        minimo = paquete(10000, sin_monto(SGMM))
+        oferta = {**una_oferta(12000), "no_incluye": [SGMM]}
+        res, resumen = self.resultado(un_actual(10000), oferta, minimo=minimo)
+        m = res["minimo"]
+        self.assertEqual((m["cumple_neto"], m["cumple"], m["faltan"]), (True, False, [SGMM]))
+        self.assertEqual(res["por_preguntar"], [])
+        linea = next(l for l in resumen.splitlines() if l.startswith("La oferta queda bajo"))
+        self.assertIn(f"no incluye «{SGMM}»", linea)
+
+    def test_con_la_prestacion_indispensable_lo_cumple(self):
+        minimo = paquete(10000, sin_monto(SGMM))
+        oferta = una_oferta(12000, de_tipo(SGMM, "especie", 1500, concepto="prevision_social"))
+        res, _ = self.resultado(un_actual(10000), oferta, minimo=minimo)
+        self.assertEqual(res["minimo"]["cumple"], True)
+        self.assertEqual(res["minimo"]["prestaciones"], [{"nombre": SGMM, "con_monto": False, "en_la_oferta": "trae"}])
+
+    def test_una_prestacion_en_los_dos_se_pregunta_una_vez(self):
+        res, _ = self.resultado(un_actual(10000), una_oferta(12000), codigo=1,
+                                objetivo=paquete(15000, sin_monto(SGMM)), minimo=paquete(10000, sin_monto(SGMM)))
+        self.assertEqual(textos(res["por_preguntar"]), [f"¿La oferta incluye «{SGMM}»? (indispensable en el paquete "
+                                                        "mínimo)"])
+
+
+class SinPaqueteActual(CopiaFicticia):
+    def test_da_el_valor_total_de_la_oferta_y_su_comparacion_con_el_objetivo_y_el_minimo(self):
+        # Oferta: 10,000 + vales de 2,000 + bono de 12,000 a 30,000. Conservador: 144,000 en bruto; ISR 14,000; neto
+        # 130,000. Referencia: 156,000; ISR 16,400; neto 139,600
+        oferta = una_oferta(10000, VALES, de_tipo("Bono de desempeño", "variable", [12000, 30000], "anual"))
+        res, resumen = self.resultado({"sin_paquete_actual": True}, oferta, objetivo=paquete(15000),
+                                      minimo=paquete(12000))
+        self.assertIsNone(res["actual"])
+        self.assertEqual(res["diferencia_porcentaje"], {"conservador": None, "referencia": None})
+        self.assertIsNone(res["base_equivalente"])
+        self.assertEqual(res["oferta"]["conservador"]["bruto_anual"], 144000)
+        self.assertEqual(res["oferta"]["conservador"]["neto_anual"], 130000)
+        self.assertEqual(res["oferta"]["referencia"]["neto_anual"], 139600)
+        self.assertEqual(res["base_para_objetivo"], 12500)
+        self.assertEqual(res["minimo"]["cumple"], True)
+        self.assertIn("Sin paquete actual", resumen)
+        self.assertNotIn("Paquete actual,", resumen)
+        self.assertNotIn("Base equivalente", resumen)
+        lineas = resumen.splitlines()
+        conservador = next(l for l in lineas if l.startswith("Desglose de la oferta, conservador"))
+        referencia = next(l for l in lineas if l.startswith("Desglose de la oferta, referencia"))
+        for parte in ("«Sueldo base» $120,000.00", "«Vales de despensa» $24,000.00"):
+            self.assertIn(parte, conservador)
+            self.assertIn(parte, referencia)
+        self.assertIn("«Bono de desempeño» $0.00", conservador)
+        self.assertIn("«Bono de desempeño» $12,000.00", referencia)
+
+    def test_con_un_monto_pendiente_da_el_desglose_por_periodo(self):
+        oferta = una_oferta(10000, componente("Bono anual garantizado", "pendiente", "anual"))
+        _, resumen = self.resultado({"sin_paquete_actual": True}, oferta, codigo=1)
+        desglose = next(l for l in resumen.splitlines() if l.startswith("Desglose de la oferta"))
+        self.assertIn("«Sueldo base» $10,000.00 al mes", desglose)
+        self.assertIn("«Bono anual garantizado» pendiente al año", desglose)
+
+
+class ReglasDeLosPaquetes(CopiaFicticia):
+    def test_reglas_del_objetivo_y_del_minimo(self):
+        casos = {
+            "monto pendiente": paquete(10000, componente("Bono", "pendiente", "anual")),
+            "descuento": paquete(10000, de_tipo("Sindicato", "descuento", 50)),
+            "sueldo base cualquiera": paquete("cualquiera"),
+            "de ley cualquiera": paquete(10000, de_ley("aguinaldo", "cualquiera")),
+            "antigüedad": paquete(10000, antiguedad_años=1),
+            "sin descuentos": paquete(10000, sin_descuentos=True),
+            "cuenta sin PREF-U": paquete(10000, de_tipo("Comedor", "especie", 500, cuenta=cuenta(50, "El titular"))),
+        }
+        for caso, bloque in casos.items():
+            for seccion, clave in (("PREF-OBJETIVO", "objetivo"), ("PREF-MINIMO", "minimo")):
+                with self.subTest(caso, seccion=seccion):
+                    self.assertNoCalcula(self.correr(un_actual(10000), una_oferta(10000), **{clave: bloque}),
+                                         seccion)
+
+    def test_cualquiera_va_solo_en_el_objetivo_y_el_minimo(self):
+        self.assertNoCalcula(self.correr(paquete(10000, sin_monto("Gimnasio")), una_oferta(10000)), "PREF-PAQUETE",
+                             "cualquiera")
+        self.assertNoCalcula(self.correr(un_actual(10000), una_oferta(10000, sin_monto("Gimnasio"))), "oferta")
+
+    def test_reglas_de_no_incluye_y_de_sin_paquete_actual(self):
+        casos = {
+            "no incluye vacío": ({**una_oferta(10000), "no_incluye": []}, "oferta"),
+            "no incluye lo que trae": ({**una_oferta(10000, VALES), "no_incluye": ["vales de despensa"]}, "oferta"),
+        }
+        for caso, (oferta, fragmento) in casos.items():
+            with self.subTest(caso):
+                self.assertNoCalcula(self.correr(un_actual(10000), oferta), fragmento, "no_incluye")
+        for bloque in ({"sin_paquete_actual": False}, {"sin_paquete_actual": True, "componentes": []}):
+            with self.subTest(bloque):
+                self.assertNoCalcula(self.correr(bloque, una_oferta(10000)), "PREF-PAQUETE")
+        self.assertNoCalcula(self.correr(un_actual(10000), una_oferta(10000), objetivo={"sin_paquete_actual": True}),
+                             "PREF-OBJETIVO")
 
 
 class AñoDeLaTablaFiscal(CopiaFicticia):

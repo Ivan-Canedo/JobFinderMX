@@ -1,6 +1,6 @@
 # 08 — Evaluación de vacantes
 
-**Versión:** 1.8 — 2026-11-29 — Comparar una oferta (EVAL-OFERTA): tipos de componente con cuánto cuenta cada uno, escenarios conservador y de referencia, temporales aparte, descuentos, prestaciones de ley no mencionadas y dos listas de pendientes.
+**Versión:** 1.9 — 2026-11-29 — La condición de sueldo usa el sueldo base bruto de los paquetes objetivo y mínimo de 04; comparar una oferta (EVAL-OFERTA) da la base para el paquete objetivo, revisa el paquete mínimo en neto y en prestaciones, acepta un objetivo exacto y sirve sin paquete actual.
 **Estado:** método de la plantilla. Las condiciones salen de 04 y las familias de 05; queda listo con el paso 5 de `/configurar` (Habilidades y roles).
 **Evaluaciones vigentes desde:** 1.0. Sube a la versión nueva solo si el cambio altera la clasificación de requisitos, las categorías, la elección de núcleos, la cobertura o las condiciones. Un cambio en la fórmula del nivel o en los pesos no lo sube, porque la herramienta recalcula las estrellas desde `nucleos` (EVAL-ENCAJE). Un cambio de 04 tampoco: lo cubre la regla de EVAL-REGISTRO.
 
@@ -136,7 +136,7 @@ Las condiciones vienen de 04, tal como el titular las declaró: un criterio de 0
 | Modalidad (PREF-MODALIDAD), solo si 04 no acepta alguna | Solo ofrece modalidades que 04 no acepta | Ofrece alguna modalidad que 04 acepta | No publica la modalidad |
 | Ubicación presencial o híbrida (PREF-UBICACION, PREF-MODALIDAD) | Ninguna sede está en la región de 04, exige más días presenciales que el máximo de 04, o exige reubicarse y 04 no lo acepta | Alguna sede está en la región de 04, con una asistencia dentro del máximo | La ubicación es demasiado general, no se publica o nombra una división de 04 sin nombrar una localidad aceptada |
 | Remoto (PREF-UBICACION) | El alcance del remoto de 04 no cubre el país de la vacante, o la vacante se restringe a países o regiones que excluyen trabajar desde la residencia del titular (02 §2) | Está dentro del alcance y permite trabajar desde su residencia | Dice solo «Remote», sin país ni restricción |
-| Sueldo (PREF-COMPENSACION) | El máximo publicado, llevado a la base de 04, es menor al mínimo | El mínimo publicado, llevado a la base de 04, alcanza el mínimo; se anota aparte si supera el objetivo | No se publica, el rango incluye el mínimo, no se puede llevar a la base de 04 sin suponer nada o no está claro qué incluye |
+| Sueldo (PREF-COMPENSACION) | El máximo publicado, llevado a sueldo base bruto mensual, es menor al sueldo base del paquete mínimo | El mínimo publicado, llevado a esa base, alcanza el sueldo base del paquete mínimo; se anota aparte si supera el del paquete objetivo | No se publica, el rango incluye el sueldo base del mínimo, no se puede llevar a sueldo base bruto mensual sin suponer nada o no está claro qué incluye |
 | Duración (PREF-CONTRATACION) | Es una duración que 04 no acepta | Es una duración que 04 acepta | No se aclara; «full-time» describe la jornada, no la duración |
 | Relación (PREF-CONTRATACION) | Es una relación o un intermediario que 04 no acepta | Es una relación aceptada, directa o con un intermediario aceptado | No se aclara |
 | Horario (PREF-JORNADA) | Exige días, guardias o turnos que 04 no acepta, o en remoto una jornada fuera de su ventana | El horario está dentro de lo que acepta 04 | No se menciona |
@@ -145,7 +145,7 @@ Las condiciones vienen de 04, tal como el titular las declaró: un criterio de 0
 
 - **Tipo de puesto:** se reconoce con los términos que 04 anota para cada tipo; manda esa lista. Estas señales sirven para llenarla en prácticas y puestos para recién egresados: intern, internship, practicante, becario, pasante, trainee, new grad, new college grad, NCG o recién egresado en el título o el anuncio, y el requisito de estar inscrito como estudiante o de haber egresado hace poco.
 - **Viajes sin límite en 04:** no son condición; solo se anotan si el anuncio los menciona.
-- **Montos:** se comparan según 04/PREF-COMPENSACION («Cómo comparar»).
+- **Montos:** se comparan según 04/PREF-COMPENSACION («Cómo comparar»). Solo cuenta el sueldo base de los paquetes objetivo y mínimo: sus prestaciones no excluyen vacantes, porque casi ninguna las publica; se revisan cuando llega una oferta (EVAL-OFERTA).
 - **Resultado:**
   - **Excluida:** alguna condición no cumple. La evaluación se detiene: no se eligen núcleos ni se calcula el encaje (EVAL-ENCAJE).
   - **Sin exclusiones:** se continúa y se listan los pendientes. Un pendiente no impide postular: el titular lo aclara en el proceso.
@@ -232,9 +232,11 @@ El esquema está en 11. Sirve para no volver a evaluar una vacante que reaparece
 
 ## EVAL-OFERTA — Comparar una oferta
 
-**Cuándo:** el titular pide comparar una oferta, como «compara esta oferta». Una oferta es la compensación completa que una empresa le propone durante el proceso, de palabra en una entrevista o en una carta de oferta. No es una vacante: el sueldo que publica un anuncio se compara en bruto con 04/PREF-COMPENSACION (EVAL-CONDICIONES). La oferta se compara contra el paquete actual del titular (04/PREF-PAQUETE), en neto, con el ISR anual y la cuota obrera del IMSS calculados por la herramienta; es la excepción a «Cómo comparar» de 04 (ADR 0015).
+**Cuándo:** el titular pide comparar una oferta, como «compara esta oferta». Una oferta es la compensación completa que una empresa le propone durante el proceso, de palabra en una entrevista o en una carta de oferta. No es una vacante: el sueldo que publica un anuncio se compara en bruto con 04/PREF-COMPENSACION (EVAL-CONDICIONES). La oferta se compara contra el paquete actual del titular (04/PREF-PAQUETE) y contra sus paquetes objetivo y mínimo (04/PREF-COMPENSACION), en neto, con el ISR anual y la cuota obrera del IMSS calculados por la herramienta; es la excepción a «Cómo comparar» de 04 (ADR 0015).
 
-**Paquete actual:** la herramienta lo lee del bloque de 04/PREF-PAQUETE. Si está sin llenar, se detiene con código 2: se llena primero con lo que diga el titular, con los montos en bruto y su `PREF-U##` (04/PREF-FUENTES), como un cambio a 04.
+**Paquete actual:** la herramienta lo lee del bloque de 04/PREF-PAQUETE. Si está sin llenar, se detiene con código 2: se llena primero con lo que diga el titular, con los montos en bruto y su `PREF-U##` (04/PREF-FUENTES), como un cambio a 04. Si el titular no tiene empleo, el bloque es `{"sin_paquete_actual": true}`.
+
+**Paquetes objetivo y mínimo:** la herramienta los lee de los bloques de 04/PREF-OBJETIVO y 04/PREF-MINIMO. Si alguno está sin llenar, se detiene con código 2: se llena con el paso 4 de `/configurar` (Compensación), con lo que diga el titular.
 
 **Cómo se arma la oferta:** el agente escribe un archivo JSON con la estructura del bloque de 04/PREF-PAQUETE (los mismos campos, con las mismas reglas), con lo que dijo el titular y nada más:
 
@@ -249,6 +251,7 @@ El esquema está en 11. Sirve para no volver a evaluar una vacante que reaparece
 - El monto en bruto, en el periodo en que lo dijo el reclutador. Si lo dio en neto, o el titular no lo recuerda, va `"pendiente"`: no se toma como 0, no se estima y no se hace la cuenta de neto a bruto.
 - En `fuente`, quién lo dijo y cuándo, como «reclutador, entrevista del 2026-11-20» o «carta de oferta del 2026-11-25».
 - No se agregan componentes que el titular no mencionó.
+- **Prestaciones del objetivo y del mínimo:** la herramienta busca cada una en la oferta por su nombre, así que, si la oferta la trae, lleva el mismo nombre que en 04. Si el reclutador confirmó que la oferta no trae una, su nombre va en la lista `"no_incluye"`, junto a `"componentes"`, como `"no_incluye": ["Seguro de gastos médicos mayores"]`; si no lo aclaró, no va en ningún lado y la herramienta lo pregunta.
 
 Por ejemplo, con montos ficticios:
 
@@ -313,11 +316,21 @@ Por ejemplo, con montos ficticios:
 python3 -I herramientas/comparar_oferta.py <temporal>/oferta.json --salida <temporal>/comparacion.json
 ```
 
+**Objetivo exacto:** si el titular da un objetivo para esta oferta, como «con esta empresa quiero 45 mil netos al mes», va con `--objetivo` y `--objetivo-base`, en la base que dijo: `base_mensual` (sueldo base mensual bruto), `neto_mensual`, `neto_anual` o `bruto_anual` (todo lo que suma la oferta en el escenario conservador, prestaciones incluidas, antes de impuestos; si el titular dijo solo sueldo, es `base_mensual` por 12). Reemplaza al paquete objetivo de 04 solo en esa comparación, y no se anota en 04:
+
+```sh
+python3 -I herramientas/comparar_oferta.py <temporal>/oferta.json --objetivo 45000 --objetivo-base neto_mensual --salida <temporal>/comparacion.json
+```
+
 Lo que da:
 
 - **Dos escenarios:** el total neto mensual y anual de cada lado en el **conservador**, con los variables en 0, y en el **de referencia**, con su monto típico. Un variable sin monto típico lo omite el escenario de referencia, y la línea lo dice.
 - **Diferencia:** la de la oferta, en porcentaje, en cada escenario.
 - **Base equivalente:** el sueldo base mensual bruto que tendría que tener la oferta, con sus demás componentes iguales, para dejarle al titular el mismo neto anual que hoy en el escenario conservador. Lo de ley de la oferta, que depende del sueldo base, se mueve con él.
+- **Base para el paquete objetivo:** el sueldo base mensual bruto que tendría que tener la oferta, con lo demás igual, para alcanzar el neto anual del paquete objetivo en el escenario conservador, y si la oferta ya lo alcanza. Con un objetivo exacto, la base que lo alcanza en la base que dijo el titular.
+- **Paquete mínimo:** si la oferta lo cumple, queda bajo él o queda sin decidir. Queda bajo él si su neto anual conservador no llega al del mínimo, o si `"no_incluye"` nombra una de sus prestaciones; sin decidir, si falta un neto o una prestación sin confirmar.
+- **Prestaciones del objetivo y del mínimo:** cada una con lo que dice la oferta: la trae, no la incluye o está por confirmar. Una prestación sin monto (`"cualquiera"`) solo se revisa así, y un aviso dice que no suma al neto de su paquete. Lo de ley que no mencionan los paquetes cuenta en su mínimo de ley.
+- **Sin paquete actual:** el valor total de la oferta en los dos escenarios, con su desglose por componente, y su comparación con los paquetes objetivo y mínimo, sin diferencia ni base equivalente.
 - **Aparte:** los temporales, en una línea propia, en bruto, con su monto y su duración, fuera de los totales.
 - **Descuentos:** se restan del neto, después del ISR.
 - **De ley:** si la oferta no menciona el aguinaldo o la prima vacacional, los cuenta en su mínimo de ley, marcados «de ley, no confirmado». La prima vacacional de la oferta sale de los días de vacaciones del primer año; la de ley del paquete actual, de los de la antigüedad del titular, así que la antigüedad que deja se ve en los totales. Si el bloque de 04 no trae el aguinaldo o la prima vacacional, la herramienta lo avisa: se le pregunta al titular y se anotan. El ISR es el del año, sobre lo gravado, con la tarifa anual y el subsidio para el empleo de cada mes cuyo ingreso gravado no pasa del límite del decreto; como ni el paquete ni la oferta dicen en qué mes llega un pago anual, la herramienta lo pone en un solo mes. La parte exenta de cada componente sale de su concepto fiscal y sus topes en UMA, incluido el tope general de previsión social. La cuota obrera del IMSS se calcula sobre el salario base de cotización que integran los conceptos, así que puede ser distinta en cada lado. El JSON de `--salida` trae, por escenario y por componente, su parte exenta, su parte gravada y lo que integra al salario base de cotización, y las dos listas de pendientes.
@@ -328,6 +341,8 @@ Lo que da:
 - **Exentos:** si un lado deja más neto con menos bruto, se explica con su parte exenta: por ejemplo, «los vales no pagan ISR hasta cierto tope, así que te dejan más que el mismo monto en sueldo».
 - **Escenarios:** el conservador es el piso, lo que recibe aunque no haya bonos; el de referencia, lo que puede esperar si los bonos pagan su monto típico.
 - **Base equivalente:** es la cifra para negociar, por ejemplo: «para quedarte con lo mismo que hoy, la oferta tendría que darte un sueldo base de $X al mes, en bruto».
+- **Base para el paquete objetivo:** es la cifra para pedir, por ejemplo: «para llegar a lo que buscas, la oferta tendría que darte un sueldo base de $X al mes, en bruto».
+- **Paquete mínimo:** se dice si la oferta queda bajo él y por qué, sin decidir por el titular. Si queda sin decidir, se dice qué falta confirmar.
 - **Temporales:** se dicen aparte, como «además, $X el primer año», sin sumarlos a los totales.
 - **De ley, no confirmado:** se dice que la oferta se calculó con el mínimo que obliga la ley y que conviene confirmar con el reclutador si da más.
 - **Aviso del año:** si la primera línea del resumen dice que los datos fiscales son de otro año, se le dice al titular que el cálculo usa los de ese año.
@@ -337,11 +352,11 @@ Lo que da:
 
 - **0:** las dos listas de pendientes están vacías; el resultado vale como está.
 - **1:** algo de las listas de pendientes cambia el resultado; hoy, todo lo que listan. Un monto pendiente deja sin total al lado que lo tiene, salvo el de un variable, que solo omite el escenario de referencia, y el de un temporal, que no entra en los totales; la diferencia o la base equivalente pueden quedar pendientes. El agente presenta el resultado como provisional y trata cada lista así:
-  - **Por preguntar al reclutador:** lo que la oferta no aclara, como un monto, un monto típico, qué descuentos aplican o si el aguinaldo y la prima vacacional son de ley o mayores. Se le dan al titular como preguntas para su próxima conversación con el reclutador.
-  - **Por decidir:** lo que solo el titular sabe o decide, como cuánto contaría un reembolso o un monto de su paquete actual. Se le pregunta en la conversación; lo del paquete actual va al bloque de 04 con su `PREF-U##`.
+  - **Por preguntar al reclutador:** lo que la oferta no aclara, como un monto, un monto típico, qué descuentos aplican, si el aguinaldo y la prima vacacional son de ley o mayores o si la oferta trae una prestación del paquete objetivo o del mínimo. Se le dan al titular como preguntas para su próxima conversación con el reclutador.
+  - **Por decidir:** lo que solo el titular sabe o decide, como cuánto contaría un reembolso, en la oferta o en uno de sus paquetes, o un monto de su paquete actual. Se le pregunta en la conversación; lo del paquete actual va al bloque de 04 con su `PREF-U##`.
 
   Cuando el titular tenga el dato, se actualiza el archivo de la oferta, o el bloque de 04, y se corre otra vez.
-- **2:** no se pudo calcular. El mensaje dice qué falta o qué regla no se cumple, en el bloque de 04, en la oferta o en la tabla fiscal. Se corrige y se corre otra vez; la cuenta no se hace a mano.
+- **2:** no se pudo calcular. El mensaje dice qué falta o qué regla no se cumple, en un bloque de 04, en la oferta, en `--objetivo` o en la tabla fiscal. Se corrige y se corre otra vez; la cuenta no se hace a mano.
 
 **Desde Web:** el canal Web no calcula. El chat arma la oferta con la misma estructura y la deja en una **nota para Code** con el JSON de la oferta, de dónde salió cada dato y la fecha. En Code, el agente la guarda en el directorio temporal, corre la herramienta y explica el resultado. La nota no se convierte en un registro ni en un cambio a un módulo, salvo que traiga datos del paquete actual para 04.
 
