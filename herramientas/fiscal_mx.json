@@ -1,0 +1,35 @@
+{
+ "año": 2026,
+ "fuente": "Diario Oficial de la Federación (DOF): tarifa anual del ISR del Anexo 8 de la RMF 2026, decreto del subsidio para el empleo y valor de la UMA publicado por el INEGI",
+ "uma": {
+  "fuente": "INEGI, comunicado de prensa 1/26, Unidad de Medida y Actualización (UMA), 8 de enero de 2026; valores vigentes desde el 1 de febrero de 2026",
+  "url": "https://www.inegi.org.mx/contenidos/saladeprensa/boletines/2026/uma/uma2026.pdf",
+  "diaria": 117.31,
+  "mensual": 3566.22,
+  "anual": 42794.64
+ },
+ "isr_anual": {
+  "fuente": "Anexo 8 de la Resolución Miscelánea Fiscal para 2026, rubro C, fracción II: tarifa del ejercicio de 2026 de los artículos 97 y 152 de la Ley del ISR, DOF 28-12-2025",
+  "url": "https://dof.gob.mx/nota_detalle.php?codigo=5777219&fecha=28/12/2025",
+  "tramos": [
+   {"limite_inferior": 0.01, "limite_superior": 10135.11, "cuota_fija": 0, "porcentaje": 1.92},
+   {"limite_inferior": 10135.12, "limite_superior": 86022.11, "cuota_fija": 194.59, "porcentaje": 6.40},
+   {"limite_inferior": 86022.12, "limite_superior": 151176.19, "cuota_fija": 5051.37, "porcentaje": 10.88},
+   {"limite_inferior": 151176.20, "limite_superior": 175735.66, "cuota_fija": 12140.13, "porcentaje": 16.00},
+   {"limite_inferior": 175735.67, "limite_superior": 210403.69, "cuota_fija": 16069.64, "porcentaje": 17.92},
+   {"limite_inferior": 210403.70, "limite_superior": 424353.97, "cuota_fija": 22282.14, "porcentaje": 21.36},
+   {"limite_inferior": 424353.98, "limite_superior": 668840.14, "cuota_fija": 67981.92, "porcentaje": 23.52},
+   {"limite_inferior": 668840.15, "limite_superior": 1276925.98, "cuota_fija": 125485.07, "porcentaje": 30.00},
+   {"limite_inferior": 1276925.99, "limite_superior": 1702567.97, "cuota_fija": 307910.81, "porcentaje": 32.00},
+   {"limite_inferior": 1702567.98, "limite_superior": 5107703.92, "cuota_fija": 444116.23, "porcentaje": 34.00},
+   {"limite_inferior": 5107703.93, "limite_superior": null, "cuota_fija": 1601862.46, "porcentaje": 35.00}
+  ]
+ },
+ "subsidio_empleo": {
+  "fuente": "Decreto que otorga el subsidio para el empleo, DOF 01-05-2024 (artículo Tercero: el ISR anual se disminuye con la suma de los subsidios mensuales, sin entregar el excedente), modificado por el decreto del DOF 31-12-2025 (artículo Segundo: 15.02 % de la UMA mensual, para ingresos de hasta $11,492.66 al mes)",
+  "url": "https://dof.gob.mx/nota_detalle.php?codigo=5777649&fecha=31/12/2025",
+  "porcentaje_uma_mensual": 15.02,
+  "limite_ingreso_mensual": 11492.66,
+  "nota": "En enero de 2026 el porcentaje es 15.59 % sobre la UMA de 2025 (transitorio segundo del decreto de 2025); la calculadora usa el porcentaje general y la UMA vigente en los doce meses."
+ }
+}

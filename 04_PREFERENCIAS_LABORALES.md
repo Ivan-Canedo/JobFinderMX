@@ -1,6 +1,6 @@
 # 04 — Preferencias laborales
 
-**Versión:** 1.3 — 2026-11-22 — Grupo de división completa: red de seguridad para la localidad escrita sin su división y campo `incluidas`.
+**Versión:** 1.4 — 2026-11-29 — Paquete actual (PREF-PAQUETE): bloque de componentes para comparar una oferta en neto con la calculadora de ofertas.
 **Estado:** plantilla sin llenar. Lo llena el paso 4 de `/configurar` (Preferencias) con las respuestas del titular; el bloque de PREF-UBICACION no trae valores.
 
 ## PREF-USO — Interpretación
@@ -243,6 +243,46 @@ Modalidades que acepta (presencial, híbrido, remoto) y el orden en que las pref
 - **Otra periodicidad o base:** convertir solo si no hace falta suponer nada. Un monto anual se divide entre los pagos del año que diga el anuncio, o entre 12 si no dice otro número. Una cifra neta no se convierte a bruta ni al revés.
 - **Sueldo no publicado:** registrar «compensación pendiente de conocer» y evaluar el resto. La falta del dato no prueba que cumpla ni que incumpla.
 - **Datos incompletos:** solo comparar cuando estén claras moneda, periodicidad, bruto o neto y componentes; si no, dejarlo pendiente. No estimar sueldos por empresa, título o nivel.
+
+### PREF-PAQUETE — Paquete actual
+
+La compensación completa que recibe hoy el titular, componente por componente. Solo sirve para comparar una oferta (08/EVAL-OFERTA), normalmente porque sus prestaciones superan las de ley; no filtra vacantes. El bloque de abajo es su única autoridad: lo lee la calculadora de ofertas (`herramientas/comparar_oferta.py`). No trae valores: el agente lo llena con lo que diga el titular, a más tardar la primera vez que pida comparar una oferta. Un script que lo encuentre sin llenar (un monto en `null`) se detiene con un mensaje.
+
+```json
+{
+  "componentes": [
+    {
+      "nombre": "Sueldo base",
+      "base": true,
+      "tipo": "efectivo",
+      "periodicidad": "mensual",
+      "monto": null,
+      "moneda": "MXN",
+      "fuente": null
+    }
+  ]
+}
+```
+
+**Campos de un componente:**
+
+| Campo | Qué lleva |
+| --- | --- |
+| `nombre` | Cómo lo llama el titular o su recibo de nómina, como «Sueldo base» o «Bono anual garantizado». No se repite en el paquete |
+| `base` | `true` solo en el sueldo base, que es mensual; los demás componentes no llevan el campo. La base equivalente mueve solo este componente de la oferta (08/EVAL-OFERTA) |
+| `tipo` | `"efectivo"`: dinero que se paga siempre, sin depender de metas ni resultados |
+| `periodicidad` | `"mensual"` o `"anual"`. Un efectivo anual es garantizado, como un bono fijo que se paga cada año |
+| `monto` | Lo que se paga en cada periodo, en bruto, en cifras con punto decimal, sin comas ni signos. `"pendiente"` si el titular todavía no lo sabe en bruto: un sueldo que solo conoce en neto queda pendiente hasta tener su recibo de nómina |
+| `moneda` | `"MXN"` |
+| `fuente` | La declaración del titular, `PREF-U##` (PREF-FUENTES), con el recibo de nómina si lo dio |
+
+**Reglas del bloque:**
+
+- Un solo componente lleva `"base": true`, y es mensual.
+- Los montos van siempre en bruto: la calculadora no hace la cuenta de neto a bruto.
+- Cada componente lleva todos los campos de la tabla, y solo esos.
+
+**Excepción a «Cómo comparar»:** la calculadora compara una oferta contra este paquete en neto, con el ISR anual calculado con la ley vigente en México (ADR 0015). Lleva cada lado de bruto a neto, que «Cómo comparar» no permite. La excepción vale solo para ofertas: las vacantes se comparan como dice arriba.
 
 ## PREF-CONTRATACION — Duración y relación
 

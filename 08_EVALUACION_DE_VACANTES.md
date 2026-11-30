@@ -1,6 +1,6 @@
 # 08 — Evaluación de vacantes
 
-**Versión:** 1.5 — 2026-11-23 — Vacantes de bolsas de empleo: las que no tienen detalle salen en la tabla como «Falta el detalle», y una condición visible en su tarjeta las excluye antes (EVAL-FLUJO, EVAL-INFORME); desde Web, una vacante de bolsa se evalúa con el texto que pega el titular.
+**Versión:** 1.6 — 2026-11-29 — Comparar una oferta (EVAL-OFERTA): el agente arma la oferta en JSON y la compara en neto contra el paquete actual de 04 con la calculadora de ofertas; desde Web, deja una nota para Code.
 **Estado:** método de la plantilla. Las condiciones salen de 04 y las familias de 05; queda listo con el paso 5 de `/configurar` (Habilidades y roles).
 **Evaluaciones vigentes desde:** 1.0. Sube a la versión nueva solo si el cambio altera la clasificación de requisitos, las categorías, la elección de núcleos, la cobertura o las condiciones. Un cambio en la fórmula del nivel o en los pesos no lo sube, porque la herramienta recalcula las estrellas desde `nucleos` (EVAL-ENCAJE). Un cambio de 04 tampoco: lo cubre la regla de EVAL-REGISTRO.
 
@@ -229,6 +229,70 @@ El esquema está en 11. Sirve para no volver a evaluar una vacante que reaparece
 - **Aclaraciones:** si las preguntas A cambian el resultado, se actualiza la misma fila; git conserva la versión anterior (11/REG-LOCAL, «Historial y respaldo»).
 - **Núcleos:** las estrellas salen siempre de los núcleos guardados en `nucleos` (EVAL-ENCAJE), así que el detalle de una vacante evaluada antes usa esos mismos núcleos.
 - **No se guardan** las categorías por requisito (el detalle las regenera con `habilidades_vacante` y 02), la familia ROL, la antigüedad (se calcula) ni notas.
+
+## EVAL-OFERTA — Comparar una oferta
+
+**Cuándo:** el titular pide comparar una oferta, como «compara esta oferta». Una oferta es la compensación completa que una empresa le propone durante el proceso, de palabra en una entrevista o en una carta de oferta. No es una vacante: el sueldo que publica un anuncio se compara en bruto con 04/PREF-COMPENSACION (EVAL-CONDICIONES). La oferta se compara contra el paquete actual del titular (04/PREF-PAQUETE), en neto, con el ISR anual calculado por la herramienta; es la excepción a «Cómo comparar» de 04 (ADR 0015).
+
+**Paquete actual:** la herramienta lo lee del bloque de 04/PREF-PAQUETE. Si está sin llenar, se detiene con código 2: se llena primero con lo que diga el titular, con los montos en bruto y su `PREF-U##` (04/PREF-FUENTES), como un cambio a 04.
+
+**Cómo se arma la oferta:** el agente escribe un archivo JSON con la estructura del bloque de 04/PREF-PAQUETE (los mismos campos, con las mismas reglas), con lo que dijo el titular y nada más:
+
+- Un componente por cada concepto que nombró, con el sueldo base como `"base": true`.
+- El monto en bruto, en el periodo en que lo dijo el reclutador. Si lo dio en neto, o el titular no lo recuerda, va `"pendiente"`: no se toma como 0, no se estima y no se hace la cuenta de neto a bruto.
+- En `fuente`, quién lo dijo y cuándo, como «reclutador, entrevista del 2026-11-20» o «carta de oferta del 2026-11-25».
+- No se agregan componentes que el titular no mencionó.
+
+Por ejemplo, con montos ficticios:
+
+```json
+{
+  "componentes": [
+    {
+      "nombre": "Sueldo base",
+      "base": true,
+      "tipo": "efectivo",
+      "periodicidad": "mensual",
+      "monto": 30000,
+      "moneda": "MXN",
+      "fuente": "Reclutador, entrevista del 2026-11-20"
+    },
+    {
+      "nombre": "Bono anual garantizado",
+      "tipo": "efectivo",
+      "periodicidad": "anual",
+      "monto": "pendiente",
+      "moneda": "MXN",
+      "fuente": "Reclutador, entrevista del 2026-11-20: lo mencionó sin monto"
+    }
+  ]
+}
+```
+
+**Dónde va:** el archivo de la oferta y la salida van al directorio temporal de la sesión o, si no hay uno, al del sistema; nunca a la copia ni a los registros. Una oferta no se registra.
+
+**Cómo se corre (canal Code, local o en la nube):**
+
+```sh
+python3 -I herramientas/comparar_oferta.py <temporal>/oferta.json --salida <temporal>/comparacion.json
+```
+
+Da el total neto mensual y anual de cada lado, la diferencia de la oferta en porcentaje y la base equivalente: el sueldo base mensual bruto que tendría que tener la oferta, con sus demás componentes iguales, para dejarle al titular el mismo neto anual que hoy. El ISR es el del año, con la tarifa anual y el subsidio para el empleo de cada mes cuyo ingreso no pasa del límite del decreto; como ni el paquete ni la oferta dicen en qué mes llega un pago anual, la herramienta lo pone en un solo mes.
+
+**Cómo se explica el resultado:** en lenguaje sencillo, sin decidir por el titular si acepta.
+
+- **Neto:** lo que le queda después del ISR del año. Las cifras del resumen se dan como salen, sin redondearlas.
+- **Base equivalente:** es la cifra para negociar, por ejemplo: «para quedarte con lo mismo que hoy, la oferta tendría que darte un sueldo base de $X al mes, en bruto».
+- **Aviso del año:** si la primera línea del resumen dice que los datos fiscales son de otro año, se le dice al titular que el cálculo usa los de ese año.
+- **Preguntas de seguimiento:** se responden con el JSON de `--salida`, sin volver a calcular.
+
+**Códigos de salida:**
+
+- **0:** todo estaba completo; el resultado vale como está.
+- **1:** algún monto está pendiente. El lado que lo tiene queda sin total, y la diferencia o la base equivalente pueden quedar pendientes. El agente nombra cada pendiente, dice qué preguntarle al reclutador y presenta el resultado como provisional. Cuando el titular tenga el dato, se actualiza el archivo de la oferta, o el bloque de 04, y se corre otra vez.
+- **2:** no se pudo calcular. El mensaje dice qué falta o qué regla no se cumple, en el bloque de 04, en la oferta o en la tabla fiscal. Se corrige y se corre otra vez; la cuenta no se hace a mano.
+
+**Desde Web:** el canal Web no calcula. El chat arma la oferta con la misma estructura y la deja en una **nota para Code** con el JSON de la oferta, de dónde salió cada dato y la fecha. En Code, el agente la guarda en el directorio temporal, corre la herramienta y explica el resultado. La nota no se convierte en un registro ni en un cambio a un módulo, salvo que traiga datos del paquete actual para 04.
 
 ## EVAL-PENDIENTES
 
