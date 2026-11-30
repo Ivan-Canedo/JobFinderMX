@@ -1,7 +1,7 @@
 # 04 — Preferencias laborales
 
-**Versión:** 1.11 — 2026-11-30 — Paquete actual (PREF-PAQUETE): tipo de componente `acciones`, con sus cinco subtipos, su precio y su tipo de cambio con fecha y fuente, su calendario de maduración y las acciones sin madurar.
-**Estado:** plantilla sin llenar. Lo llena el paso 4 de `/configurar` (Preferencias) con las respuestas del titular; el bloque de PREF-UBICACION no trae valores.
+**Versión:** 1.12 — 2026-11-30 — Paquete actual (PREF-PAQUETE): el paso 4 de `/configurar` ofrece llenarlo; si el titular lo deja para después, queda «pendiente» hasta la primera oferta.
+**Estado:** plantilla sin llenar. Lo llena el paso 4 de `/configurar` (Preferencias) con las respuestas del titular; los bloques de PREF-UBICACION, PREF-COMPENSACION y PREF-PAQUETE no traen valores.
 
 ## PREF-USO — Interpretación
 
@@ -298,7 +298,7 @@ El paquete por debajo del cual el titular no acepta. Cada prestación que lleve 
 
 ### PREF-PAQUETE — Paquete actual
 
-La compensación completa que recibe hoy el titular, componente por componente. Solo sirve para comparar una oferta (08/EVAL-OFERTA), normalmente porque sus prestaciones superan las de ley; no filtra vacantes. El bloque de abajo es su única autoridad: lo lee la calculadora de ofertas (`herramientas/comparar_oferta.py`). No trae valores: el agente lo llena con lo que diga el titular, a más tardar la primera vez que pida comparar una oferta. Un script que lo encuentre sin llenar (un monto en `null`) se detiene con un mensaje. Si el titular no tiene empleo, el bloque es `{"sin_paquete_actual": true}`, y la calculadora da el valor total de la oferta y su comparación con los paquetes objetivo y mínimo.
+La compensación completa que recibe hoy el titular, componente por componente. Solo sirve para comparar una oferta (08/EVAL-OFERTA), normalmente porque sus prestaciones superan las de ley; no filtra vacantes. El bloque de abajo es su única autoridad: lo lee la calculadora de ofertas (`herramientas/comparar_oferta.py`). No trae valores: el paso 4 de `/configurar` ofrece llenarlo con lo que diga el titular; si lo deja para después, queda «pendiente» (PREF-PENDIENTES) y el agente lo llena la primera vez que pida comparar una oferta. Un script que lo encuentre sin llenar (un monto en `null`) se detiene con un mensaje. Si el titular no tiene empleo, el bloque es `{"sin_paquete_actual": true}`, y la calculadora da el valor total de la oferta y su comparación con los paquetes objetivo y mínimo.
 
 ```json
 {

@@ -1,6 +1,6 @@
 # 08 — Evaluación de vacantes
 
-**Versión:** 1.13 — 2026-11-30 — Comparar una oferta (EVAL-OFERTA): cómo se capturan y se valoran las acciones de cada subtipo, con su precio y su tipo de cambio con fecha y fuente, y qué puntos fiscales se señalan sin resolverlos.
+**Versión:** 1.14 — 2026-11-30 — Comparar una oferta (EVAL-OFERTA): si el paso 4 de `/configurar` dejó pendiente el paquete actual, el agente lo llena la primera vez que el titular pide comparar una oferta.
 **Estado:** método de la plantilla. Las condiciones salen de 04 y las familias de 05; queda listo con el paso 5 de `/configurar` (Habilidades y roles).
 **Evaluaciones vigentes desde:** 1.0. Sube a la versión nueva solo si el cambio altera la clasificación de requisitos, las categorías, la elección de núcleos, la cobertura o las condiciones. Un cambio en la fórmula del nivel o en los pesos no lo sube, porque la herramienta recalcula las estrellas desde `nucleos` (EVAL-ENCAJE). Un cambio de 04 tampoco: lo cubre la regla de EVAL-REGISTRO.
 
@@ -234,7 +234,7 @@ El esquema está en 11. Sirve para no volver a evaluar una vacante que reaparece
 
 **Cuándo:** el titular pide comparar una oferta, como «compara esta oferta». Una oferta es la compensación completa que una empresa le propone durante el proceso, de palabra en una entrevista o en una carta de oferta. No es una vacante: el sueldo que publica un anuncio se compara en bruto con 04/PREF-COMPENSACION (EVAL-CONDICIONES). La oferta se compara contra el paquete actual del titular (04/PREF-PAQUETE) y contra sus paquetes objetivo y mínimo (04/PREF-COMPENSACION), en neto, con el ISR anual y la cuota obrera del IMSS calculados por la herramienta; es la excepción a «Cómo comparar» de 04 (ADR 0015).
 
-**Paquete actual:** la herramienta lo lee del bloque de 04/PREF-PAQUETE. Si está sin llenar, se detiene con código 2: se llena primero con lo que diga el titular, con los montos en bruto y su `PREF-U##` (04/PREF-FUENTES), como un cambio a 04. Si el titular no tiene empleo, el bloque es `{"sin_paquete_actual": true}`.
+**Paquete actual:** la herramienta lo lee del bloque de 04/PREF-PAQUETE. El paso 4 de `/configurar` ofrece llenarlo; si el titular lo dejó para cuando llegara una oferta, la sección está «pendiente» (un `PREF-P##` en 04/PREF-PENDIENTES). Si el bloque está sin llenar, por eso o porque la copia es anterior, la herramienta se detiene con código 2, así que, la primera vez que el titular pida comparar una oferta, el agente lo llena antes de correrla: le pide su recibo de nómina, porque los montos van en bruto, llena el bloque componente por componente con las reglas de 04/PREF-PAQUETE, como un cambio a 04, y resuelve el `PREF-P##` si lo hay. Si el titular no tiene empleo, el bloque es `{"sin_paquete_actual": true}`.
 
 **Paquetes objetivo y mínimo:** la herramienta los lee de los bloques de 04/PREF-OBJETIVO y 04/PREF-MINIMO. Si alguno está sin llenar, se detiene con código 2: se llena con el paso 4 de `/configurar` (Compensación), con lo que diga el titular.
 
