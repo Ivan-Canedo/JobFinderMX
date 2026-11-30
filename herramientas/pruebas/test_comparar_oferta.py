@@ -79,6 +79,12 @@ TABLA_FISCAL = {
                 {"hasta_salarios_minimos": 1, "porcentaje": 3}, {"hasta_uma_diarias": 3, "porcentaje": 4},
                 {"hasta_uma_diarias": None, "porcentaje": 6}]},
             {"rama": "Vivienda", "porcentaje": 5, "fuente": "Ficticia"}]},
+    # RESICO ficticio: la tasa de la fila se aplica a todos los ingresos del año: 1 % hasta 100,000, 2 % hasta 300,000
+    # y 3 % hasta 1,000,000
+    "resico": {"fuente": "Ficticia", "url": "https://example.com/resico", "tramos_anuales": [
+        {"hasta": 100000, "porcentaje": 1}, {"hasta": 300000, "porcentaje": 2}, {"hasta": 1000000, "porcentaje": 3}]},
+    "residencia": {"fuente": "Ficticia", "url": "https://example.com/tz", "moneda": "MXN",
+                   "zonas_horarias": ["America/Mexico_City", "America/Tijuana"]},
 }
 
 # Cuotas obreras ficticias: 2 % del salario base de cotización y 1 % de lo que pasa de 3 UMA diarias (300); el salario
@@ -141,10 +147,14 @@ def como_json(bloque):
 # Los paquetes objetivo y mínimo de las pruebas que no los revisan: solo un sueldo base de 0, que cualquier oferta
 # alcanza, sin prestaciones que preguntar
 NEUTRO = paquete(0)
+# La región del titular: solo los campos que lee la calculadora
+EN_MEXICO = {"zona_horaria": "America/Mexico_City", "moneda": "MXN"}
 
 
-def modulo_04(actual, objetivo=NEUTRO, minimo=NEUTRO):
-    return ("# 04 — Preferencias laborales\n\n## PREF-COMPENSACION — Paquete objetivo y mínimo\n\nTabla.\n\n"
+def modulo_04(actual, objetivo=NEUTRO, minimo=NEUTRO, ubicacion=EN_MEXICO):
+    return ("# 04 — Preferencias laborales\n\n"
+            f"## PREF-UBICACION — Región, zona horaria y moneda\n\nRegión.\n\n```json\n{como_json(ubicacion)}\n```\n\n"
+            "## PREF-COMPENSACION — Paquete objetivo y mínimo\n\nTabla.\n\n"
             f"### PREF-OBJETIVO — Paquete objetivo\n\nObjetivo.\n\n```json\n{como_json(objetivo)}\n```\n\n"
             f"### PREF-MINIMO — Paquete mínimo\n\nMínimo.\n\n```json\n{como_json(minimo)}\n```\n\n"
             f"### PREF-PAQUETE — Paquete actual\n\nPaquete.\n\n```json\n{como_json(actual)}\n```\n\n**Campos.**\n\n"
@@ -152,8 +162,8 @@ def modulo_04(actual, objetivo=NEUTRO, minimo=NEUTRO):
 
 
 def llenar(modulo, seccion, bloque):
-    """El módulo con el bloque ```json de la sección `### seccion` cambiado por bloque."""
-    return re.sub(rf"(^### {seccion}\b.*?^```json\n).*?(^```)",
+    """El módulo con el bloque ```json de la sección `## seccion` o `### seccion` cambiado por bloque."""
+    return re.sub(rf"(^###? {seccion}\b.*?^```json\n).*?(^```)",
                   lambda m: m.group(1) + como_json(bloque) + "\n" + m.group(2), modulo, count=1, flags=re.M | re.S)
 
 
@@ -174,11 +184,16 @@ class CopiaFicticia(unittest.TestCase):
         (self.dir / "herramientas" / "fiscal_mx.json").write_text(json.dumps(tabla, ensure_ascii=False),
                                                                   encoding="utf-8")
 
-    def correr(self, actual, oferta, *argumentos, terminal=None, objetivo=NEUTRO, minimo=NEUTRO):
-        """Escribe el 04 (si actual no es None) y la oferta, y corre el script de la copia con --copia y --salida."""
+    def correr(self, actual, oferta, *argumentos, terminal=None, objetivo=NEUTRO, minimo=NEUTRO,
+               ubicacion=EN_MEXICO):
+        """Escribe el 04 (si actual no es None) y la oferta, y corre el script de la copia con --copia y --salida. Una
+        oferta sin relación es la de un asalariado, como en casi todas las pruebas; para probarla sin relación, va
+        como texto JSON."""
         if actual is not None:
-            (self.dir / "04_PREFERENCIAS_LABORALES.md").write_text(modulo_04(actual, objetivo, minimo),
+            (self.dir / "04_PREFERENCIAS_LABORALES.md").write_text(modulo_04(actual, objetivo, minimo, ubicacion),
                                                                    encoding="utf-8")
+        if isinstance(oferta, dict) and "relacion" not in oferta:
+            oferta = {**oferta, "relacion": "asalariado"}
         self.oferta_ruta.write_text(oferta if isinstance(oferta, str) else json.dumps(oferta, ensure_ascii=False),
                                     encoding="utf-8")
         lanzador = [] if terminal is None else ["-c", LECTOR_CP1252]
@@ -313,8 +328,11 @@ class NoCalcula(CopiaFicticia):
         self.assertNoCalcula(self.correr(None, paquete(1000)), "04_PREFERENCIAS_LABORALES.md")
 
     def test_sin_la_seccion_o_sin_su_bloque(self):
-        (self.dir / "04_PREFERENCIAS_LABORALES.md").write_text("# 04\n\n## PREF-COMPENSACION\n\nNada.\n",
-                                                               encoding="utf-8")
+        ruta = self.dir / "04_PREFERENCIAS_LABORALES.md"
+        ruta.write_text("# 04\n\n## PREF-COMPENSACION\n\nNada.\n", encoding="utf-8")
+        self.assertNoCalcula(self.correr(None, paquete(1000)), "PREF-UBICACION")
+        ruta.write_text(modulo_04(paquete(1000)).split("## PREF-COMPENSACION")[0] + "## PREF-COMPENSACION\n\nNada.\n",
+                        encoding="utf-8")
         self.assertNoCalcula(self.correr(None, paquete(1000)), "PREF-PAQUETE")
         self.assertNoCalcula(self.correr("no es json", paquete(1000)), "PREF-PAQUETE", "JSON")
 
@@ -324,6 +342,10 @@ class NoCalcula(CopiaFicticia):
     def test_los_bloques_de_la_plantilla_real_estan_sin_llenar(self):
         modulo = (RAIZ / "04_PREFERENCIAS_LABORALES.md").read_text(encoding="utf-8")
         ruta = self.dir / "04_PREFERENCIAS_LABORALES.md"
+        ruta.write_text(modulo, encoding="utf-8")
+        # Primero la región, que dice si el titular reside en México y en qué moneda van los montos
+        self.assertNoCalcula(self.correr(None, paquete(1000)), "PREF-UBICACION", "sin llenar")
+        modulo = llenar(modulo, "PREF-UBICACION", EN_MEXICO)
         ruta.write_text(modulo, encoding="utf-8")
         self.assertNoCalcula(self.correr(None, paquete(1000)), "PREF-PAQUETE", "sin llenar")
         # Con el paquete actual lleno, se detiene en el objetivo; con el objetivo lleno, en el mínimo
@@ -401,6 +423,9 @@ class NoCalcula(CopiaFicticia):
             "sin tope de previsión social": {k: v for k, v in TABLA_FISCAL.items() if k != "tope_prevision_social"},
             "cuota sin porcentaje": {**TABLA_FISCAL, "imss_obrero": {**TABLA_FISCAL["imss_obrero"],
                                                                      "cuotas": [{"rama": "X"}]}},
+            "sin residencia": {k: v for k, v in TABLA_FISCAL.items() if k != "residencia"},
+            "RESICO desordenado": {**TABLA_FISCAL, "resico": {"tramos_anuales": [
+                {"hasta": 300000, "porcentaje": 2}, {"hasta": 100000, "porcentaje": 1}]}},
         }
         for caso, tabla in casos.items():
             with self.subTest(caso):
@@ -1326,6 +1351,221 @@ class ValorPerdido(CopiaFicticia):
                                                  **{clave: paquete(10000, fuera_de_nomina("Extra", 500))}), seccion)
 
 
+def independiente(base, *otros, **claves):
+    """Una oferta como independiente, sin descuentos que preguntar."""
+    return paquete(base, *otros, relacion="independiente", sin_descuentos=True, **claves)
+
+
+def resico(**claves):
+    return {"situacion_fiscal": {"regimen": "resico"}, **claves}
+
+
+def actividad(deducciones):
+    return {"situacion_fiscal": {"regimen": "actividad_profesional", "deducciones_anuales": {
+        "monto_anual": deducciones, "palabras": "renta de oficina y equipo, unos 2 mil al mes",
+        "fuente": "Declaración sintética del titular, 2026-11-28"}}}
+
+
+def en_moneda(p, moneda):
+    return {**p, "componentes": [{**c, "moneda": moneda} for c in p["componentes"]]}
+
+
+class Relacion(CopiaFicticia):
+    def test_la_relacion_es_obligatoria(self):
+        r = self.correr(paquete(10000), json.dumps(una_oferta(10000)))
+        self.assertNoCalcula(r, "oferta", "falta la relación", "asalariado", "independiente")
+        self.assertNoCalcula(self.correr(paquete(10000), una_oferta(10000, relacion="freelance")), "oferta",
+                             "freelance")
+
+    def test_reglas_de_una_oferta_como_independiente(self):
+        casos = {
+            "situación fiscal de un asalariado": una_oferta(10000, **resico()),
+            "seguridad social de un asalariado": una_oferta(10000, cotizacion_seguridad_social=cotizacion(1)),
+            "independiente con de ley": paquete(10000, de_ley("aguinaldo"), relacion="independiente"),
+            "independiente que no da de ley": independiente(10000, no_da_de_ley=["aguinaldo"]),
+            "independiente por honorarios": independiente(10000, honorarios_como_empleo=True),
+            "independiente fuera de nómina": independiente(10000, fuera_de_nomina("Extra", 500)),
+            "régimen desconocido": independiente(10000, situacion_fiscal={"regimen": "general"}),
+            "situación con otro campo": independiente(10000, situacion_fiscal={"regimen": "resico", "tasa": 1}),
+            "deducciones en RESICO": independiente(10000, situacion_fiscal={
+                "regimen": "resico", **actividad(1000)["situacion_fiscal"]["deducciones_anuales"]}),
+            "deducciones sin palabras": independiente(10000, situacion_fiscal={
+                "regimen": "actividad_profesional", "deducciones_anuales": {"monto_anual": 1, "fuente": "X"}}),
+            "cotización mal formada": independiente(10000, cotizacion_seguridad_social={"monto_anual": 1}),
+        }
+        for caso, oferta in casos.items():
+            with self.subTest(caso):
+                self.assertNoCalcula(self.correr(paquete(10000), oferta), "oferta")
+
+
+class Independiente(CopiaFicticia):
+    def test_sin_situacion_fiscal_compara_todo_en_bruto(self):
+        # Actual: 10,000 al mes, en bruto 120,000. Oferta: 12,000 al mes, 144,000, menos 6,000 de seguridad social
+        # propia: 138,000. Diferencia +15 %; base equivalente: 12B - 6,000 = 120,000 → B = 10,500
+        oferta = independiente(12000, cotizacion_seguridad_social=cotizacion(6000, "Cotización sintética del IMSS"))
+        res, resumen = self.resultado(paquete(10000), oferta, codigo=1)
+        self.assertEqual((res["comparacion"], res["motivo_en_bruto"]),
+                         ("en_bruto", "independiente_sin_situacion_fiscal"))
+        for lado, neto in (("actual", 120000), ("oferta", 138000)):
+            e = res[lado]["conservador"]
+            self.assertEqual((e["isr_anual"], e["imss_obrero_anual"], e["neto_anual"]), (0, 0, neto))
+        self.assertEqual(res["oferta"]["conservador"]["seguridad_social_anual"], 6000)
+        self.assertEqual(res["diferencia_porcentaje"]["conservador"], 15)
+        self.assertEqual(res["base_equivalente"], 10500)
+        # Un independiente no tiene prestaciones de ley: ni se suponen ni se preguntan, y no hay valor perdido
+        self.assertFalse(any(c["tipo"] == "de_ley" for c in res["oferta"]["componentes"]))
+        self.assertIsNone(res["valor_perdido"]["oferta"])
+        self.assertEqual(res["por_preguntar"], [])
+        self.assertEqual(len(res["por_decidir"]), 1)
+        self.assertIn("RESICO", res["por_decidir"][0]["texto"])
+        self.assertTrue(res["por_decidir"][0]["cambia_resultado"])
+        self.assertTrue(any("en bruto" in a and "independiente" in a for a in res["avisos"]))
+        self.assertTrue(any("IVA" in a for a in res["avisos"]))
+        self.assertIn("Comparación en bruto", resumen)
+        self.assertIn("Oferta, conservador: total en bruto mensual $11,500.00 · total en bruto anual $138,000.00",
+                      resumen)
+        self.assertNotIn("ISR anual", resumen)
+
+    def test_sin_la_cotizacion_de_su_seguridad_social_queda_sin_total(self):
+        res, resumen = self.resultado(paquete(10000), independiente(12000, **resico()), codigo=1)
+        self.assertIsNone(res["oferta"]["conservador"]["neto_anual"])
+        self.assertIsNone(res["base_equivalente"])
+        self.assertEqual(textos(res["por_preguntar"]), [])
+        self.assertTrue(any("seguridad social propia" in t for t in textos(res["por_decidir"])))
+        self.assertIn("pendiente", resumen)
+
+    def test_en_resico(self):
+        # Actual, asalariado: 120,000 con ISR 10,000 + 20 % de 20,000 = 14,000. Oferta en RESICO: 144,000 al 2 % (su
+        # tramo, sobre todo el ingreso) = 2,880, sin subsidio ni IMSS; neto 141,120
+        self.tabla(TABLA_CON_IMSS)
+        oferta = independiente(12000, cotizacion_seguridad_social=cotizacion(0), **resico())
+        res, resumen = self.resultado(paquete(10000), oferta)
+        self.assertEqual(res["comparacion"], "en_neto")
+        e = res["oferta"]["conservador"]
+        self.assertEqual((e["tasa_resico"], e["isr_anual"], e["imss_obrero_anual"], e["subsidio_anual"]),
+                         (2, 2880, 0, 0))
+        self.assertEqual(e["neto_anual"], 141120)
+        self.assertGreater(res["actual"]["conservador"]["imss_obrero_anual"], 0)
+        self.assertIn("RESICO", resumen)
+        self.assertIn("113-F", resumen)
+        self.assertTrue(any("IVA" in a for a in res["avisos"]))
+
+    def test_en_resico_la_base_equivalente_salta_los_tramos(self):
+        # Neto actual 106,000: en el tramo del 2 %, 0.98 x 12B = 106,000 → B = 9,013.61
+        oferta = independiente(12000, cotizacion_seguridad_social=cotizacion(0), **resico())
+        res, _ = self.resultado(paquete(10000), oferta)
+        self.assertEqual(res["actual"]["conservador"]["neto_anual"], 106000)
+        self.assertEqual(res["base_equivalente"], 9013.61)
+        # Neto actual 98,500 (0.8 x 110,625 + 10,000): el tramo del 1 % llega hasta 99,000 de neto y el del 2 % empieza
+        # en 98,000, así que también lo alcanzan bases mayores; la menor es la del 1 %: 0.99 x 12B = 98,500 → B =
+        # 8,291.25
+        res, _ = self.resultado(paquete(9218.75), oferta)
+        self.assertEqual(res["actual"]["conservador"]["neto_anual"], 98500)
+        self.assertEqual(res["base_equivalente"], 8291.25)
+
+    def test_en_resico_con_ingresos_sobre_su_tope_no_calcula(self):
+        oferta = independiente(100000, cotizacion_seguridad_social=cotizacion(0), **resico())
+        self.assertNoCalcula(self.correr(paquete(10000), oferta), "RESICO", "actividad_profesional")
+
+    def test_en_actividad_profesional_con_sus_deducciones(self):
+        # 144,000 menos 24,000 de deducciones: 120,000; ISR 10,000 + 20 % de 20,000 = 14,000; neto 130,000. Base
+        # equivalente frente a 106,000: 12B - 0.1 (12B - 24,000) = 106,000 → B = 9,592.60
+        oferta = independiente(12000, cotizacion_seguridad_social=cotizacion(0), **actividad(24000))
+        res, resumen = self.resultado(paquete(10000), oferta)
+        e = res["oferta"]["conservador"]
+        self.assertEqual((e["isr_anual"], e["subsidio_anual"], e["imss_obrero_anual"], e["neto_anual"]),
+                         (14000, 0, 0, 130000))
+        self.assertEqual(res["base_equivalente"], 9592.6)
+        self.assertEqual(res["situacion_fiscal"]["deducciones_anuales"]["monto_anual"], 24000)
+        self.assertIn("«renta de oficina y equipo, unos 2 mil al mes»", resumen)
+
+    def test_en_actividad_profesional_sin_deducciones_compara_en_bruto(self):
+        oferta = independiente(12000, cotizacion_seguridad_social=cotizacion(0),
+                               situacion_fiscal={"regimen": "actividad_profesional"})
+        res, _ = self.resultado(paquete(10000), oferta, codigo=1)
+        self.assertEqual((res["comparacion"], res["motivo_en_bruto"]),
+                         ("en_bruto", "independiente_sin_situacion_fiscal"))
+        self.assertEqual(res["oferta"]["conservador"]["neto_anual"], 144000)
+        self.assertTrue(any("actividad profesional" in a and "deducciones" in a for a in res["avisos"]))
+
+    def test_la_situacion_fiscal_no_se_guarda_en_04(self):
+        modulo = self.dir / "04_PREFERENCIAS_LABORALES.md"
+        oferta = independiente(12000, cotizacion_seguridad_social=cotizacion(0), **resico())
+        self.resultado(paquete(10000), oferta)
+        self.assertNotIn("resico", modulo.read_text(encoding="utf-8"))
+
+
+class FueraDeMexico(CopiaFicticia):
+    """Con TABLA_CON_LEY: fuera de México no se suponen ni se valoran las prestaciones de la ley mexicana."""
+
+    def setUp(self):
+        super().setUp()
+        self.tabla(TABLA_CON_LEY)
+
+    def comparar(self, actual, oferta, moneda, zona="Europe/Madrid", **opciones):
+        """Con los cuatro paquetes en esa moneda y la región del titular fuera de México."""
+        neutro = en_moneda(NEUTRO, moneda)
+        return self.resultado(en_moneda(actual, moneda), en_moneda(oferta, moneda), objetivo=neutro, minimo=neutro,
+                              ubicacion={"zona_horaria": zona, "moneda": moneda}, **opciones)
+
+    def test_compara_en_bruto_sin_la_parte_fiscal(self):
+        # Actual 3,000 al mes = 36,000; oferta 3,500 = 42,000, sin aguinaldo ni prima de ley supuestos: +16.67 %
+        res, resumen = self.comparar(paquete(3000), paquete(3500, sin_descuentos=True), "EUR")
+        self.assertEqual((res["comparacion"], res["motivo_en_bruto"]), ("en_bruto", "fuera_de_mexico"))
+        self.assertEqual(res["residencia"], {"zona_horaria": "Europe/Madrid", "moneda": "EUR", "en_mexico": False})
+        self.assertEqual(res["actual"]["conservador"]["neto_anual"], 36000)
+        self.assertEqual(res["oferta"]["conservador"]["neto_anual"], 42000)
+        self.assertEqual(res["oferta"]["conservador"]["isr_anual"], 0)
+        self.assertEqual([c["nombre"] for c in res["oferta"]["componentes"]], ["Sueldo base"])
+        self.assertEqual(res["diferencia_porcentaje"]["conservador"], 16.67)
+        self.assertEqual(res["base_equivalente"], 3000)
+        self.assertEqual(res["valor_perdido"], {"actual": None, "oferta": None})
+        self.assertEqual((res["por_preguntar"], res["por_decidir"]), ([], []))
+        aviso = next(a for a in res["avisos"] if "no son de México" in a)
+        self.assertIn("Europe/Madrid", aviso)
+        self.assertIn(aviso, resumen.splitlines()[0])
+
+    def test_sin_avisos_de_la_ley_ni_de_los_datos_fiscales_de_mexico(self):
+        # Un paquete actual sin aguinaldo, una tabla de otro año y una oferta como independiente
+        self.tabla({**TABLA_CON_LEY, "año": ESTE_AÑO - 1})
+        res, _ = self.comparar(paquete(3000), independiente(3500, cotizacion_seguridad_social=cotizacion(0)), "EUR")
+        self.assertEqual(len(res["avisos"]), 2)
+        self.assertIn("no son de México", res["avisos"][0])
+        for palabra in ("SAT", "Seguro Social", "datos fiscales"):
+            self.assertFalse(any(palabra in a for a in res["avisos"]), palabra)
+        self.assertIn("independiente", res["avisos"][1])
+
+    def test_el_minimo_de_ley_no_vale_fuera_de_mexico(self):
+        neutro = en_moneda(NEUTRO, "EUR")
+        r = self.correr(en_moneda(un_actual(3000), "EUR"), en_moneda(paquete(3500, sin_descuentos=True), "EUR"),
+                        objetivo=neutro, minimo=neutro, ubicacion={"zona_horaria": "Europe/Madrid", "moneda": "EUR"})
+        self.assertNoCalcula(r, "PREF-PAQUETE", "«Aguinaldo»", "ley mexicana")
+        con_monto = en_moneda(paquete(3000, de_ley("aguinaldo", 1500)), "EUR")
+        res, _ = self.comparar(con_monto, paquete(3500, sin_descuentos=True), "EUR")
+        self.assertEqual(res["actual"]["conservador"]["neto_anual"], 37500)
+
+    def test_basta_una_moneda_que_no_es_de_mexico(self):
+        res, _ = self.comparar(paquete(3000), paquete(3500, sin_descuentos=True), "USD", "America/Tijuana")
+        self.assertEqual(res["motivo_en_bruto"], "fuera_de_mexico")
+
+    def test_en_mexico_compara_en_neto(self):
+        res, _ = self.resultado(un_actual(30000), una_oferta(30000),
+                                ubicacion={"zona_horaria": "America/Tijuana", "moneda": "MXN"})
+        self.assertEqual((res["comparacion"], res["motivo_en_bruto"]), ("en_neto", None))
+        self.assertEqual(res["residencia"]["en_mexico"], True)
+
+    def test_los_montos_van_en_la_moneda_de_04(self):
+        ubicacion = {"zona_horaria": "Europe/Madrid", "moneda": "EUR"}
+        self.assertNoCalcula(self.correr(paquete(3000), en_moneda(paquete(3500), "EUR"), ubicacion=ubicacion),
+                             "PREF-PAQUETE", '"EUR"', "PREF-UBICACION")
+        for caso, ubicacion in (("sin moneda", {"zona_horaria": "Europe/Madrid", "moneda": None}),
+                                ("moneda que no es ISO", {"zona_horaria": "Europe/Madrid", "moneda": "euros"}),
+                                ("sin zona", {"moneda": "EUR"})):
+            with self.subTest(caso):
+                self.assertNoCalcula(self.correr(paquete(3000), paquete(3500), ubicacion=ubicacion),
+                                     "PREF-UBICACION", "sin llenar")
+
+
 class ReglasDeLosPaquetes(CopiaFicticia):
     def test_reglas_del_objetivo_y_del_minimo(self):
         casos = {
@@ -1520,6 +1760,32 @@ class TablaFiscal(unittest.TestCase):
                     self.assertEqual(set(f), {"hasta_uma_diarias", "porcentaje"})
                     self.assertGreater(f["porcentaje"], anterior["porcentaje"])
                     self.assertLess(f["porcentaje"], 15)
+
+    def test_el_resico_trae_su_tabla_anual_con_su_fuente(self):
+        r = self.tabla["resico"]
+        self.assertTexto(r["fuente"])
+        self.assertRegex(r["url"], FUENTES_OFICIALES)
+        tramos = r["tramos_anuales"]
+        self.assertGreaterEqual(len(tramos), 3)
+        for anterior, t in zip(tramos, tramos[1:]):
+            with self.subTest(t["hasta"]):
+                self.assertEqual(set(t), {"hasta", "porcentaje"})
+                self.assertGreater(t["hasta"], anterior["hasta"])
+                self.assertGreater(t["porcentaje"], anterior["porcentaje"])
+        for t in tramos:
+            self.assertNumero(t["porcentaje"])
+            self.assertLess(t["porcentaje"], 10)
+
+    def test_la_residencia_trae_la_moneda_y_las_zonas_horarias_de_mexico(self):
+        r = self.tabla["residencia"]
+        self.assertTexto(r["fuente"])
+        self.assertRegex(r["url"], r"^https://www\.iana\.org/")
+        self.assertEqual(r["moneda"], "MXN")
+        zonas = r["zonas_horarias"]
+        self.assertIn("America/Mexico_City", zonas)
+        self.assertEqual(len(zonas), len(set(zonas)))
+        for z in zonas:
+            self.assertRegex(z, r"^(America|Mexico)/[A-Za-z_]+$")
 
     def test_el_subsidio_trae_su_porcentaje_y_su_limite(self):
         s = self.tabla["subsidio_empleo"]

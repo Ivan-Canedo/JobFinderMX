@@ -220,6 +220,18 @@ _Avoid_: costo de oportunidad, pérdida, prestaciones faltantes
 Una oferta o un paquete que paga una parte del sueldo por nómina y otra fuera de ella, sin ISR ni cuotas del IMSS. La parte fuera de nómina llega completa al neto, y lo que no se reporta entra en el valor perdido.
 _Avoid_: pago en efectivo, esquema mixto, sueldo por fuera
 
+**Relación**:
+Cómo contrataría la oferta al titular: como asalariado, en un empleo (también cuando lo paga por honorarios pero en la práctica es un empleo), o como independiente, por servicios profesionales con factura. Es obligatoria en cada oferta, porque decide el tratamiento fiscal.
+_Avoid_: tipo de contrato (es la duración, 04/PREF-CONTRATACION), esquema
+
+**Situación fiscal**:
+El régimen en que tributaría el titular como independiente (el Régimen Simplificado de Confianza, o el de actividad profesional con sus deducciones anuales estimadas). Es un dato privado de una sola comparación: va en el archivo de la oferta y no se anota en 04. Sin ella, la comparación va en bruto.
+_Avoid_: régimen fiscal del titular, perfil fiscal
+
+**Comparación en bruto**:
+Una comparación sin ISR, cuota del IMSS ni exenciones en ningún lado, con los descuentos restados. Se hace cuando el titular vive fuera de México o cuando la oferta es como independiente y el titular no dio su situación fiscal.
+_Avoid_: comparación sin impuestos, estimado
+
 **Base equivalente**:
 El sueldo base mensual bruto que tendría que tener una oferta, con sus demás componentes iguales, para que su total neto iguale al del paquete actual.
 _Avoid_: sueldo equivalente, contraoferta

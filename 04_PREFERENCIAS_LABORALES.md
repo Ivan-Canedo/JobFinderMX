@@ -1,6 +1,6 @@
 # 04 — Preferencias laborales
 
-**Versión:** 1.9 — 2026-11-30 — Paquete actual (PREF-PAQUETE): campo `fuera_de_nomina` para la parte del sueldo que se paga fuera de nómina, que la calculadora cuenta sin ISR ni IMSS y con su valor perdido.
+**Versión:** 1.10 — 2026-11-30 — Paquete actual (PREF-PAQUETE): la `moneda` de cada componente es la del bloque de PREF-UBICACION; si su zona horaria o su moneda no son de México, la calculadora compara en bruto.
 **Estado:** plantilla sin llenar. Lo llena el paso 4 de `/configurar` (Preferencias) con las respuestas del titular; el bloque de PREF-UBICACION no trae valores.
 
 ## PREF-USO — Interpretación
@@ -34,7 +34,7 @@ Tipos de puesto que el titular no acepta aunque coincidan con sus rutas, como pr
 
 ## PREF-UBICACION — Región, zona horaria y moneda
 
-Dónde acepta trabajar el titular y desde dónde acepta vacantes remotas. Los lugares de `localidades` son su región. El bloque de abajo es la única autoridad de su región, el alcance del remoto, su zona horaria y su moneda: lo lee el script de búsqueda (07) y lo aplican las condiciones de 08. No trae valores: el paso 4 de `/configurar` lo llena con lo que declare el titular. Un script que lo encuentre sin llenar se detiene con un mensaje.
+Dónde acepta trabajar el titular y desde dónde acepta vacantes remotas. Los lugares de `localidades` son su región. El bloque de abajo es la única autoridad de su región, el alcance del remoto, su zona horaria y su moneda: lo lee el script de búsqueda (07) y lo aplican las condiciones de 08; la calculadora de ofertas (08/EVAL-OFERTA) lee su zona horaria y su moneda. No trae valores: el paso 4 de `/configurar` lo llena con lo que declare el titular. Un script que lo encuentre sin llenar se detiene con un mensaje.
 
 ```json
 {
@@ -327,7 +327,7 @@ La compensación completa que recibe hoy el titular, componente por componente. 
 | `concepto` | Su concepto fiscal, de la lista de abajo, como lo llame el recibo de nómina o la oferta. Decide qué parte paga ISR y qué parte cuenta para la cuota del IMSS; ni el titular ni el agente escriben la parte exenta. Un temporal y un descuento no lo llevan |
 | `periodicidad` | `"mensual"` o `"anual"`; un temporal puede ser también `"unica"`, un solo pago, y uno de ley es siempre `"anual"` |
 | `monto` | Lo que se paga en cada periodo, en bruto, en cifras con punto decimal, sin comas ni signos. `"pendiente"` si el titular todavía no lo sabe en bruto: un sueldo que solo conoce en neto queda pendiente hasta tener su recibo de nómina. Un variable lleva su monto típico, y uno de ley puede llevar `"ley"` (ver la tabla de tipos). En el paquete objetivo y el mínimo, `"cualquiera"` en lugar de `"pendiente"` (PREF-COMPENSACION) |
-| `moneda` | `"MXN"` |
+| `moneda` | La del bloque de PREF-UBICACION, como `"MXN"`. Si la zona horaria o la moneda de ese bloque no son de México, la calculadora compara en bruto, sin ISR ni IMSS (08/EVAL-OFERTA) |
 | `fuente` | La declaración del titular, `PREF-U##` (PREF-FUENTES), con el recibo de nómina si lo dio |
 | `duracion` | Solo en un temporal: cuánto dura, con las palabras del titular, como «12 meses» o «al firmar» |
 | `fuera_de_nomina` | Opcional, solo en un `efectivo` con concepto `sueldo` que no es el sueldo base: `true` si la empresa lo paga fuera de nómina (nómina mixta). La calculadora lo cuenta completo, sin ISR, sin cuota del IMSS y sin sumarlo al salario base de cotización, y calcula lo que el titular deja de recibir por eso (valor perdido, 08/EVAL-OFERTA). No va en los paquetes objetivo y mínimo |

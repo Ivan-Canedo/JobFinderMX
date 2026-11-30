@@ -1,6 +1,6 @@
 {
  "año": 2026,
- "fuente": "Diario Oficial de la Federación (DOF): tarifa anual del ISR del Anexo 8 de la RMF 2026, decreto del subsidio para el empleo, valor de la UMA publicado por el INEGI, exenciones de la Ley del ISR y salario base de cotización y cuotas obreras de la Ley del Seguro Social",
+ "fuente": "Diario Oficial de la Federación (DOF): tarifa anual del ISR del Anexo 8 de la RMF 2026, decreto del subsidio para el empleo, valor de la UMA publicado por el INEGI, exenciones de la Ley del ISR y salario base de cotización y cuotas obreras de la Ley del Seguro Social, tabla anual del RESICO de la Ley del ISR y zonas horarias de México de la base de datos de la IANA",
  "uma": {
   "fuente": "INEGI, comunicado de prensa 1/26, Unidad de Medida y Actualización (UMA), 8 de enero de 2026; valores vigentes desde el 1 de febrero de 2026",
   "url": "https://www.inegi.org.mx/contenidos/saladeprensa/boletines/2026/uma/uma2026.pdf",
@@ -195,5 +195,29 @@
    }
   ],
   "nota": "Solo sirven para el valor perdido: no entran en ningún total. Cada fila de cesantía y vejez vale hasta su tope; un salario base de cotización entre dos topes, como 1.505 UMA, toma la fila siguiente. No se modelan la cuota social del Gobierno Federal ni las demás cuotas patronales del IMSS."
+ },
+ "resico": {
+  "fuente": "LISR (texto vigente, última reforma DOF 01-04-2024), art. 113-F: tabla anual del Régimen Simplificado de Confianza de personas físicas, sobre el total de los ingresos del ejercicio amparados por comprobantes efectivamente cobrados, sin IVA y sin aplicar deducción alguna; art. 113-E: el régimen es para ingresos de hasta tres millones quinientos mil pesos al año, y quien los pasa deja de tributar en él",
+  "url": "https://www.diputados.gob.mx/LeyesBiblio/pdf/LISR.pdf",
+  "tramos_anuales": [
+   {"hasta": 300000.00, "porcentaje": 1.00},
+   {"hasta": 600000.00, "porcentaje": 1.10},
+   {"hasta": 1000000.00, "porcentaje": 1.50},
+   {"hasta": 2500000.00, "porcentaje": 2.00},
+   {"hasta": 3500000.00, "porcentaje": 2.50}
+  ],
+  "nota": "La tasa de la fila de los ingresos del año se aplica a todos ellos, no solo al excedente. Los pagos mensuales (art. 113-E) y la retención del 1.25 % que hace una persona moral (art. 113-J) son anticipos del ISR anual; la calculadora usa la tabla anual."
+ },
+ "residencia": {
+  "fuente": "Base de datos de zonas horarias de la IANA (tz database, versión 2026f): las zonas con código de país MX del archivo zone1970.tab y sus nombres anteriores del archivo backward; la moneda es el peso mexicano, MXN en la norma ISO 4217",
+  "url": "https://www.iana.org/time-zones",
+  "moneda": "MXN",
+  "zonas_horarias": [
+   "America/Mexico_City", "America/Cancun", "America/Merida", "America/Monterrey", "America/Matamoros",
+   "America/Chihuahua", "America/Ciudad_Juarez", "America/Ojinaga", "America/Mazatlan", "America/Bahia_Banderas",
+   "America/Hermosillo", "America/Tijuana", "Mexico/General", "Mexico/BajaNorte", "Mexico/BajaSur",
+   "America/Ensenada", "America/Santa_Isabel"
+  ],
+  "nota": "La zona horaria de 04/PREF-UBICACION es la de la residencia del titular (02 §2): si es una de estas y la moneda es MXN, la calculadora aplica la parte fiscal de México; si no, compara en bruto."
  }
 }
