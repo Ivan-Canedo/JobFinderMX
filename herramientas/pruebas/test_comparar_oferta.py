@@ -1603,6 +1603,216 @@ class ReglasDeLosPaquetes(CopiaFicticia):
                              "PREF-OBJETIVO")
 
 
+CADA_AÑO_4 = [{"mes": 12 * n, "porcentaje": 25} for n in range(1, 5)]
+FECHA = "2026-11-27"
+
+
+def precio(monto):
+    return {"monto": monto, "fecha": FECHA, "fuente": "Precio de cierre ficticio (dato sintético)"}
+
+
+def accion(subtipo, nombre="Plan de acciones", empresa="en_bolsa", moneda="MXN", **campos):
+    """Un componente de acciones. Con una moneda que no es la de 04, lleva un tipo de cambio ficticio de 20."""
+    c = {"nombre": nombre, "tipo": "acciones", "subtipo": subtipo, "empresa": empresa, "moneda": moneda,
+         "fuente": "Dato sintético de prueba", **campos}
+    if moneda != "MXN" and "tipo_de_cambio" not in c:
+        c["tipo_de_cambio"] = {"valor": 20, "fecha": FECHA, "fuente": "Tipo de cambio ficticio (dato sintético)"}
+    return c
+
+
+def plan_en_dolares(**campos):
+    """400 acciones a 25 dólares, con un tipo de cambio de 20: 200,000 pesos; en 4 años, 50,000 al año."""
+    return accion("maduracion", moneda="USD", **{"numero": 400, "precio": precio(25), "calendario": CADA_AÑO_4,
+                                                 **campos})
+
+
+class Acciones(CopiaFicticia):
+    # Paquete actual y oferta de 10,000 al mes: 120,000 al año; ISR 10,000 + 20 % de 20,000 = 14,000; neto 106,000
+
+    def test_un_plan_con_maduracion_vale_lo_que_madura_en_un_año_tipico_solo_en_la_referencia(self):
+        # 300 acciones a 25 dólares, por 20: 150,000 en 4 años, 37,500 al año
+        res, resumen = self.resultado(paquete(10000), una_oferta(10000, plan_en_dolares(numero=300)))
+        o = res["oferta"]
+        self.assertEqual(o["conservador"]["neto_anual"], 106000)
+        self.assertEqual(o["conservador"]["acciones_anual"], 0)
+        # Referencia: 157,500 gravados; ISR 10,000 + 20 % de 57,500 = 21,500
+        self.assertEqual(o["referencia"]["acciones_anual"], 37500)
+        self.assertEqual(o["referencia"]["gravado_anual"], 157500)
+        self.assertEqual(o["referencia"]["isr_anual"], 21500)
+        self.assertEqual(o["referencia"]["neto_anual"], 136000)
+        plan = o["acciones"][0]
+        self.assertEqual((plan["valor_total"], plan["valor_anual"], plan["años"]), (150000, 37500, 4))
+        # La base equivalente usa el escenario conservador: las acciones no la mueven
+        self.assertEqual(res["base_equivalente"], 10000)
+        # Sin las acciones, el neto de referencia sería 106,000: aportan 30,000 de 136,000
+        self.assertEqual(o["referencia"]["acciones_neto_anual"], 30000)
+        self.assertEqual(o["referencia"]["acciones_parte_porcentaje"], 22.06)
+        self.assertIn("22.06 %", resumen)
+        self.assertIn("$25.00 USD", resumen)
+        self.assertIn(FECHA, resumen)
+
+    def test_las_asignaciones_se_capturan_como_planes_de_un_año(self):
+        por_numero = accion("asignacion_numero", numero=100, precio=precio(50))
+        por_monto = accion("asignacion_monto", nombre="Asignación anual", moneda="USD", monto=1000)
+        res, resumen = self.resultado(paquete(10000), una_oferta(10000, por_numero, por_monto))
+        valores = {a["nombre"]: (a["valor_anual"], a["años"]) for a in res["oferta"]["acciones"]}
+        self.assertEqual(valores, {"Plan de acciones": (5000, 1), "Asignación anual": (20000, 1)})
+        self.assertEqual(res["oferta"]["referencia"]["acciones_anual"], 25000)
+        self.assertIn("termina en el año 1", resumen)
+
+    def test_las_opciones_valen_solo_su_valor_actual_sin_isr(self):
+        opciones = accion("opciones", numero=1000, precio=precio(30), precio_compra=20,
+                          calendario=[{"mes": 12, "porcentaje": 50}, {"mes": 24, "porcentaje": 50}])
+        res, resumen = self.resultado(paquete(10000), una_oferta(10000, opciones))
+        ref = res["oferta"]["referencia"]
+        # (30 - 20) x 1,000 = 10,000 en 2 años: 5,000 al año, sin ISR
+        self.assertEqual(ref["acciones_anual"], 5000)
+        self.assertEqual(ref["gravado_anual"], 120000)
+        self.assertEqual(ref["neto_anual"], 111000)
+        self.assertIn("opciones al ejercerlas", resumen)
+
+    def test_unas_opciones_bajo_el_precio_de_compra_valen_cero(self):
+        opciones = accion("opciones", numero=1000, precio=precio(30), precio_compra=40, calendario=CADA_AÑO_4)
+        res, _ = self.resultado(paquete(10000), una_oferta(10000, opciones))
+        self.assertEqual(res["oferta"]["referencia"]["acciones_anual"], 0)
+        self.assertEqual(res["oferta"]["referencia"]["neto_anual"], 106000)
+
+    def test_un_plan_de_compra_vale_el_descuento_por_la_aportacion_del_titular_y_paga_isr(self):
+        cuenta = {"porcentaje": 50, "motivo": "Aportaría la mitad del máximo", "fuente": "Titular (dato sintético)"}
+        compra = accion("compra_con_descuento", monto=20000, descuento_porcentaje=15, cuenta=cuenta)
+        res, _ = self.resultado(paquete(10000), una_oferta(10000, compra))
+        # 20,000 x 50 % x 15 % = 1,500, gravado como sueldo: ISR 10,000 + 20 % de 21,500 = 14,300
+        self.assertEqual(res["oferta"]["referencia"]["acciones_anual"], 1500)
+        self.assertEqual(res["oferta"]["referencia"]["isr_anual"], 14300)
+        self.assertEqual(res["oferta"]["referencia"]["neto_anual"], 107200)
+
+    def test_un_plan_de_compra_sin_la_aportacion_del_titular_queda_por_decidir(self):
+        compra = accion("compra_con_descuento", monto=20000, descuento_porcentaje=15)
+        res, resumen = self.resultado(paquete(10000), una_oferta(10000, compra), codigo=1)
+        self.assertEqual(res["oferta"]["referencia"]["neto_anual"], 106000)
+        self.assertEqual(res["oferta"]["referencia"]["omite"], ["Plan de acciones"])
+        self.assertTrue(any("«Plan de acciones»" in t and "cuánto cuenta" in t for t in textos(res["por_decidir"])))
+
+    def test_las_de_una_empresa_privada_van_aparte_fuera_de_todo_total(self):
+        privada = plan_en_dolares(empresa="privada")
+        res, resumen = self.resultado(paquete(10000), una_oferta(10000, privada))
+        o = res["oferta"]
+        self.assertEqual(o["referencia"]["neto_anual"], 106000)
+        self.assertEqual(o["referencia"]["acciones_anual"], 0)
+        self.assertEqual(o["acciones_privadas"][0]["valor_anual"], 50000)
+        self.assertEqual(o["acciones"], [])
+        self.assertIn("empresa privada", resumen)
+        self.assertIn("$50,000.00", resumen)
+
+    def test_el_periodo_de_espera_sale_aparte_como_un_temporal(self):
+        # 200,000 en 2 años: 100,000 al año; el 50 % madura de golpe al mes 12, y luego cada 6 meses
+        calendario = [{"mes": 12, "porcentaje": 50}, {"mes": 18, "porcentaje": 25}, {"mes": 24, "porcentaje": 25}]
+        res, resumen = self.resultado(paquete(10000), una_oferta(10000, plan_en_dolares(calendario=calendario)))
+        self.assertEqual(res["oferta"]["referencia"]["acciones_anual"], 100000)
+        espera = [a for a in res["oferta"]["aparte"] if a.get("espera_meses")]
+        self.assertEqual(len(espera), 1)
+        self.assertEqual((espera[0]["espera_meses"], espera[0]["monto"]), (12, 100000))
+        self.assertIn("periodo de espera de 12 meses", resumen)
+
+    def test_un_calendario_parejo_no_tiene_periodo_de_espera(self):
+        res, _ = self.resultado(paquete(10000), una_oferta(10000, plan_en_dolares()))
+        self.assertEqual(res["oferta"]["aparte"], [])
+
+    def test_sin_saber_si_hay_asignaciones_nuevas_lo_pregunta_y_avisa_cuando_termina(self):
+        res, resumen = self.resultado(paquete(10000), una_oferta(10000, plan_en_dolares()))
+        pregunta = [p for p in res["por_preguntar"] if "asignaciones nuevas" in p["texto"]]
+        self.assertEqual(len(pregunta), 1)
+        self.assertFalse(pregunta[0]["cambia_resultado"])
+        self.assertTrue(any("termina en el año 4" in a for a in res["avisos"]))
+
+    def test_con_asignaciones_nuevas_cada_año_ni_pregunta_ni_avisa(self):
+        res, _ = self.resultado(paquete(10000), una_oferta(10000, plan_en_dolares(asignaciones_nuevas=True)))
+        self.assertFalse(any("asignaciones nuevas" in t for t in textos(res["por_preguntar"])))
+        self.assertFalse(any("termina en el año" in a for a in res["avisos"]))
+
+    def test_el_valor_al_madurar_paga_isr_sin_integrar_el_salario_base_de_cotizacion(self):
+        self.tabla(TABLA_CON_IMSS)
+        res, resumen = self.resultado(paquete(10000), una_oferta(10000, plan_en_dolares()))
+        o = res["oferta"]
+        self.assertEqual(o["referencia"]["sbc_diario"], o["conservador"]["sbc_diario"])
+        self.assertEqual(o["referencia"]["imss_obrero_anual"], o["conservador"]["imss_obrero_anual"])
+        self.assertEqual(o["referencia"]["isr_anual"], 24000)
+        aviso = next(a for a in res["avisos"] if "al madurar" in a)
+        self.assertIn("salario base de cotización", aviso)
+        self.assertIn("venta", aviso)
+
+    def test_las_acciones_sin_madurar_del_paquete_actual_van_junto_al_bono_de_firma(self):
+        actual = paquete(10000, plan_en_dolares(sin_madurar=100, asignaciones_nuevas=True))
+        firma = {"nombre": "Bono de firma", "tipo": "temporal", "periodicidad": "unica", "monto": 60000,
+                 "duracion": "al firmar", "moneda": "MXN", "fuente": "Dato sintético de prueba"}
+        res, resumen = self.resultado(actual, una_oferta(10000, firma))
+        # 100 x 25 x 20
+        self.assertEqual(res["actual"]["sin_madurar"]["total"], 50000)
+        self.assertEqual(res["actual"]["conservador"]["neto_anual"], 106000)
+        self.assertEqual(res["actual"]["referencia"]["neto_anual"], 146000)
+        linea = next(x for x in resumen.splitlines() if "sin madurar que perderías" in x)
+        self.assertIn("$50,000.00", linea)
+        self.assertIn("«Bono de firma»", linea)
+
+    def test_sin_madurar_solo_de_una_empresa_privada_no_da_un_total_en_cero(self):
+        actual = paquete(10000, plan_en_dolares(empresa="privada", sin_madurar=100, asignaciones_nuevas=True))
+        res, resumen = self.resultado(actual, una_oferta(10000))
+        self.assertIsNone(res["actual"]["sin_madurar"]["total"])
+        linea = next(x for x in resumen.splitlines() if "sin madurar que perderías" in x)
+        self.assertNotIn("$0.00", linea)
+        self.assertIn("empresa privada, $50,000.00", linea)
+
+    def test_sin_las_acciones_sin_madurar_del_paquete_actual_se_preguntan_sin_cambiar_el_resultado(self):
+        actual = paquete(10000, plan_en_dolares(asignaciones_nuevas=True))
+        res, _ = self.resultado(actual, una_oferta(10000))
+        p = [p for p in res["por_decidir"] if "sin madurar" in p["texto"]]
+        self.assertEqual(len(p), 1)
+        self.assertFalse(p[0]["cambia_resultado"])
+
+    def test_lo_que_no_encaja_en_un_subtipo_queda_revisar_sin_valorarse(self):
+        fantasma = {"nombre": "Acciones fantasma", "tipo": "acciones", "subtipo": "revisar",
+                    "descripcion": "Pagos ligados al valor de la empresa, sin acciones", "fuente": "Dato sintético"}
+        res, resumen = self.resultado(paquete(10000), una_oferta(10000, fantasma))
+        self.assertEqual(res["oferta"]["referencia"]["neto_anual"], 106000)
+        self.assertEqual(res["oferta"]["revisar"][0]["nombre"], "Acciones fantasma")
+        self.assertTrue(any("«Acciones fantasma»" in a and "revisar" in a for a in res["avisos"]))
+
+    def test_un_dato_pendiente_de_la_oferta_omite_las_acciones_en_la_referencia(self):
+        res, _ = self.resultado(paquete(10000), una_oferta(10000, plan_en_dolares(numero="pendiente")), codigo=1)
+        self.assertEqual(res["oferta"]["referencia"]["neto_anual"], 106000)
+        self.assertEqual(res["oferta"]["referencia"]["omite"], ["Plan de acciones"])
+        self.assertTrue(any("«Plan de acciones»" in t and "número de acciones" in t
+                            for t in textos(res["por_preguntar"])))
+
+    def test_en_un_paquete_objetivo_solo_se_revisa_por_presencia(self):
+        objetivo = paquete(0, {"nombre": "Plan de acciones", "tipo": "acciones", "fuente": "PREF-U01 (sintético)"})
+        res, _ = self.resultado(paquete(10000), una_oferta(10000, plan_en_dolares()), objetivo=objetivo)
+        self.assertEqual(res["objetivo"]["prestaciones"],
+                         [{"nombre": "Plan de acciones", "con_monto": False, "en_la_oferta": "trae"}])
+
+    def test_reglas(self):
+        sin_cambio = plan_en_dolares()
+        del sin_cambio["tipo_de_cambio"]
+        casos = {
+            "subtipo": accion("fantasma"),
+            "tipo_de_cambio": sin_cambio,
+            "tipo de cambio": accion("asignacion_numero", numero=1, precio=precio(1), tipo_de_cambio={
+                "valor": 20, "fecha": FECHA, "fuente": "Ficticio"}),
+            "calendario": plan_en_dolares(calendario=[{"mes": 12, "porcentaje": 90}]),
+            "precio": plan_en_dolares(precio={"monto": 25, "fuente": "Sin fecha"}),
+            "sin_madurar": plan_en_dolares(sin_madurar=10),
+            "cuenta": plan_en_dolares(cuenta={"porcentaje": 50, "motivo": "x", "fuente": "y"}),
+            "numero o monto": plan_en_dolares(monto=1000),
+            "precio_compra": accion("opciones", numero=1, precio=precio(1), calendario=CADA_AÑO_4),
+            "asignaciones": accion("asignacion_numero", numero=1, precio=precio(1), calendario=CADA_AÑO_4),
+            "empresa": plan_en_dolares(empresa="filial"),
+        }
+        for fragmento, c in casos.items():
+            with self.subTest(fragmento):
+                self.assertNoCalcula(self.correr(paquete(10000), una_oferta(10000, c)), "«Plan de acciones»",
+                                     fragmento)
+
+
 class AñoDeLaTablaFiscal(CopiaFicticia):
     def test_de_otro_año_calcula_igual_y_lo_avisa_en_la_primera_linea(self):
         self.tabla({**TABLA_FISCAL, "año": ESTE_AÑO - 1})

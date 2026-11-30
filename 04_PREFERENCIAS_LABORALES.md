@@ -1,6 +1,6 @@
 # 04 — Preferencias laborales
 
-**Versión:** 1.10 — 2026-11-30 — Paquete actual (PREF-PAQUETE): la `moneda` de cada componente es la del bloque de PREF-UBICACION; si su zona horaria o su moneda no son de México, la calculadora compara en bruto.
+**Versión:** 1.11 — 2026-11-30 — Paquete actual (PREF-PAQUETE): tipo de componente `acciones`, con sus cinco subtipos, su precio y su tipo de cambio con fecha y fuente, su calendario de maduración y las acciones sin madurar.
 **Estado:** plantilla sin llenar. Lo llena el paso 4 de `/configurar` (Preferencias) con las respuestas del titular; el bloque de PREF-UBICACION no trae valores.
 
 ## PREF-USO — Interpretación
@@ -293,7 +293,7 @@ El paquete por debajo del cual el titular no acepta. Cada prestación que lleve 
 - **Lo que el titular declara:** los montos son los que dice el titular, así que ninguno va `"pendiente"`. Una prestación que quiere sin decir cuánto («quiero vales») lleva `"monto": "cualquiera"`: la calculadora solo revisa si la oferta la trae y avisa que no suma al neto del paquete. El sueldo base y los componentes de ley siempre llevan su cifra o `"ley"`.
 - **Lo de ley:** el aguinaldo y la prima vacacional pueden faltar; la calculadora los cuenta en su mínimo de ley, con las vacaciones del primer año, porque es un empleo nuevo. Si el titular quiere más, van con su cifra.
 - **Sin descuentos ni antigüedad:** no llevan descuentos ni `"antiguedad_años"`.
-- **Seguros:** un seguro lleva solo `nombre`, `tipo` y `fuente`: la calculadora revisa si la oferta lo trae, pero no compara su cobertura con la que quiere el titular ni decide cuál es mejor.
+- **Seguros y acciones:** un seguro o unas acciones llevan solo `nombre`, `tipo` y `fuente`: la calculadora revisa si la oferta los trae, pero no compara su cobertura ni las valora.
 - **Nombres:** una prestación lleva el nombre con que se buscará en la oferta, como «Vales de despensa» o «Seguro de gastos médicos mayores».
 
 ### PREF-PAQUETE — Paquete actual
@@ -323,15 +323,15 @@ La compensación completa que recibe hoy el titular, componente por componente. 
 | --- | --- |
 | `nombre` | Cómo lo llama el titular o su recibo de nómina, como «Sueldo base» o «Bono anual garantizado». No se repite en el paquete. El mismo componente lleva el mismo nombre en todos los paquetes y en la oferta: la calculadora los empareja por su nombre, sin distinguir mayúsculas |
 | `base` | `true` solo en el sueldo base, que es un efectivo mensual; los demás componentes no llevan el campo. La base equivalente mueve solo este componente de la oferta (08/EVAL-OFERTA) |
-| `tipo` | Uno de la tabla de tipos de abajo. Un `seguro` no lleva `concepto`, `periodicidad`, `monto` ni `cuenta`, sino sus campos de cobertura (ver «Seguros», abajo) |
-| `concepto` | Su concepto fiscal, de la lista de abajo, como lo llame el recibo de nómina o la oferta. Decide qué parte paga ISR y qué parte cuenta para la cuota del IMSS; ni el titular ni el agente escriben la parte exenta. Un temporal y un descuento no lo llevan |
+| `tipo` | Uno de la tabla de tipos de abajo. Un `seguro` no lleva `concepto`, `periodicidad`, `monto` ni `cuenta`, sino sus campos de cobertura (ver «Seguros», abajo); unas `acciones`, los de su subtipo (ver «Acciones», abajo) |
+| `concepto` | Su concepto fiscal, de la lista de abajo, como lo llame el recibo de nómina o la oferta. Decide qué parte paga ISR y qué parte cuenta para la cuota del IMSS; ni el titular ni el agente escriben la parte exenta. Un temporal, un descuento y unas acciones no lo llevan |
 | `periodicidad` | `"mensual"` o `"anual"`; un temporal puede ser también `"unica"`, un solo pago, y uno de ley es siempre `"anual"` |
 | `monto` | Lo que se paga en cada periodo, en bruto, en cifras con punto decimal, sin comas ni signos. `"pendiente"` si el titular todavía no lo sabe en bruto: un sueldo que solo conoce en neto queda pendiente hasta tener su recibo de nómina. Un variable lleva su monto típico, y uno de ley puede llevar `"ley"` (ver la tabla de tipos). En el paquete objetivo y el mínimo, `"cualquiera"` en lugar de `"pendiente"` (PREF-COMPENSACION) |
 | `moneda` | La del bloque de PREF-UBICACION, como `"MXN"`. Si la zona horaria o la moneda de ese bloque no son de México, la calculadora compara en bruto, sin ISR ni IMSS (08/EVAL-OFERTA) |
 | `fuente` | La declaración del titular, `PREF-U##` (PREF-FUENTES), con el recibo de nómina si lo dio |
 | `duracion` | Solo en un temporal: cuánto dura, con las palabras del titular, como «12 meses» o «al firmar» |
 | `fuera_de_nomina` | Opcional, solo en un `efectivo` con concepto `sueldo` que no es el sueldo base: `true` si la empresa lo paga fuera de nómina (nómina mixta). La calculadora lo cuenta completo, sin ISR, sin cuota del IMSS y sin sumarlo al salario base de cotización, y calcula lo que el titular deja de recibir por eso (valor perdido, 08/EVAL-OFERTA). No va en los paquetes objetivo y mínimo |
-| `cuenta` | Opcional: cuánto cuenta, si no es su valor por defecto. Un objeto con `porcentaje` (de 0 a 100), `motivo` y `fuente`, que cita la declaración del titular (`PREF-U##`). Un temporal y un descuento no lo llevan |
+| `cuenta` | Opcional: cuánto cuenta, si no es su valor por defecto. Un objeto con `porcentaje` (de 0 a 100), `motivo` y `fuente`, que cita la declaración del titular (`PREF-U##`). Un temporal y un descuento no lo llevan; unas acciones, solo en un plan de compra con descuento |
 
 **Tipos de componente:** el tipo decide cuánto cuenta por defecto y en qué escenario entra. El escenario conservador cuenta los variables en 0; el de referencia, en su monto típico (08/EVAL-OFERTA). «Cuánto cuenta» es la parte del monto, de 0 a 100 %, que el titular de verdad recibe o usa, y es la que suma al neto. El ISR y la cuota del IMSS se calculan sobre lo que paga la empresa: en un reembolso, solo la parte que se usa; en los demás tipos, el monto completo, aunque el titular le dé menos valor.
 
@@ -345,6 +345,7 @@ La compensación completa que recibe hoy el titular, componente por componente. 
 | `temporal` | Un pago que no se repite cada año, como un bono de firma o de retención. Va aparte, fuera de los totales, con su monto y su duración | No aplica |
 | `de_ley` | El aguinaldo o la prima vacacional (su `concepto`). Con `"monto": "ley"`, la calculadora usa el mínimo de ley sobre el sueldo base: 15 días de aguinaldo, o el 25 % de los días de vacaciones que da la antigüedad (`antiguedad_años`). Si es mayor, lleva la cifra | 100 % |
 | `descuento` | Lo que la empresa le cobra al titular, como la cuota sindical o su parte del comedor o del transporte. Se resta del neto, después del ISR. La aportación del titular al fondo de ahorro no es un descuento: es su dinero y le regresa | Siempre 100 %, aunque no use lo que se le cobra; no se cambia |
+| `acciones` | Acciones de la empresa o de su grupo, con su subtipo (ver «Acciones», abajo). Valen 0 en el escenario conservador y, en el de referencia, lo que madura en un año típico; las de una empresa privada van aparte, fuera de todo total | No aplica, salvo en un plan de compra con descuento, que no tiene valor por defecto: es la parte de la aportación máxima que haría el titular |
 
 **Seguros:** cada seguro lleva, en lugar de `concepto`, `periodicidad`, `monto` y `cuenta`, estos campos fijos, para poner los dos lados uno junto al otro. La calculadora los muestra lado a lado y no decide cuál es mejor. Un campo que el titular no sabe va `"pendiente"`: queda en la lista de pendientes, sin cambiar las cifras.
 
@@ -373,6 +374,66 @@ Por ejemplo, con montos ficticios:
     "fecha": "2026-11-20",
     "fuente": "PREF-U07, cotización de una aseguradora"
   }
+}
+```
+
+**Acciones:** unas acciones llevan, en lugar de `concepto`, `periodicidad` y `monto`, los campos de su subtipo, para que el agente no improvise cómo valorarlas. Sus precios y montos van en la moneda en que los da la empresa, sin proyectar crecimiento; la calculadora los lleva a la moneda de PREF-UBICACION con el tipo de cambio.
+
+| Subtipo | Qué es | Campos propios |
+| --- | --- | --- |
+| `asignacion_monto` | Acciones por un monto en dinero, como «10 mil dólares en acciones». Se tratan como un plan que madura en un año | `monto` |
+| `asignacion_numero` | Un número de acciones, como «200 acciones». Se tratan como un plan que madura en un año | `numero` y `precio` |
+| `maduracion` | Acciones asignadas que se van ganando según un calendario, si el titular sigue en la empresa, a veces después de un periodo de espera | `numero` y `precio`, o solo `monto`, y `calendario` |
+| `opciones` | El derecho a comprar un número de acciones a un precio fijo, que se gana según un calendario. Valen solo su valor actual: el precio menos el de compra, por su número, nunca menos de 0 | `numero`, `precio`, `precio_compra` y `calendario` |
+| `compra_con_descuento` | Un plan para comprar acciones con descuento con parte del sueldo. Vale el descuento por lo que el titular aportaría | `monto`, `descuento_porcentaje` y `cuenta` |
+| `revisar` | Lo que no encaja en ninguno, como acciones fantasma o un reparto de utilidades en acciones. No se valora: la calculadora lo avisa | Solo `descripcion`, sin `empresa` ni `moneda` |
+
+| Campo | Qué lleva |
+| --- | --- |
+| `subtipo` | Uno de la tabla de arriba |
+| `empresa` | `"en_bolsa"` si sus acciones cotizan en una bolsa de valores, o `"privada"` si no. Las de una empresa privada no se pueden vender cuando uno quiere: van aparte, con el precio que dice la empresa, fuera de todo total |
+| `moneda` | La de sus precios y montos, como `"USD"` |
+| `tipo_de_cambio` | Solo si su `moneda` no es la de PREF-UBICACION: cuántas unidades de esa vale una de la suya, con `valor`, `fecha` (AAAA-MM-DD) y `fuente` |
+| `numero` | Cuántas acciones se asignaron, o `"pendiente"` |
+| `precio` | El precio por acción, con `monto`, `fecha` y `fuente`: en una empresa en bolsa, el de cierre de un día; en una privada, el que dice la empresa. O `"pendiente"` |
+| `monto` | En una asignación o un plan en dinero, lo asignado; en un plan de compra, lo más que deja aportar al año. O `"pendiente"` |
+| `precio_compra` | En opciones, el precio al que se compran, o `"pendiente"` |
+| `descuento_porcentaje` | En un plan de compra, el descuento sobre el precio, de 0 a 100, o `"pendiente"` |
+| `cuenta` | En un plan de compra, qué parte de lo más que deja aportar aportaría el titular, como en los demás componentes. Sin ella, queda por decidir |
+| `calendario` | Cada fecha en que madura una parte, en orden: el mes desde el inicio (`mes`, desde 1) y el porcentaje de lo asignado (`porcentaje`); suman 100. O `"pendiente"` |
+| `asignaciones_nuevas` | Opcional: `true` si hay asignaciones nuevas cada año, o `false` si no. Sin él, se pregunta |
+| `sin_madurar` | Opcional, solo en el paquete actual: las acciones que aún no maduran y que el titular perdería al renunciar, en número o, en un plan en dinero, en dinero. Sin él, se pregunta |
+| `descripcion` | Solo en `revisar`: qué son, con las palabras del titular o del reclutador |
+
+Por ejemplo, con montos ficticios, un plan de 400 acciones que madura en cuatro años, la cuarta parte cada año:
+
+```json
+{
+  "nombre": "Plan de acciones",
+  "tipo": "acciones",
+  "subtipo": "maduracion",
+  "empresa": "en_bolsa",
+  "numero": 400,
+  "precio": {
+    "monto": 25,
+    "fecha": "2026-11-27",
+    "fuente": "Precio de cierre en la bolsa, consultado el 2026-11-28"
+  },
+  "moneda": "USD",
+  "tipo_de_cambio": {
+    "valor": 18.5,
+    "fecha": "2026-11-27",
+    "fuente": "Tipo de cambio publicado por el Banco de México"
+  },
+  "calendario": [
+    {"mes": 12, "porcentaje": 25},
+    {"mes": 24, "porcentaje": 25},
+    {"mes": 36, "porcentaje": 25},
+    {"mes": 48, "porcentaje": 25}
+  ],
+  "asignaciones_nuevas": true,
+  "sin_madurar": 200,
+  "fuente": "PREF-U08, estado de cuenta del plan"
 }
 ```
 

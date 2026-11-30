@@ -196,6 +196,14 @@ _Avoid_: equity, stock, RSU (es solo una clase de plan con maduración)
 Acciones asignadas que el titular va ganando según un calendario, si sigue en la empresa, a veces después de un periodo de espera. Las que aún no maduran se pierden al renunciar.
 _Avoid_: vesting, plan de retención
 
+**Periodo de espera**:
+El tiempo, al inicio de un plan con maduración, en que no madura nada, cuando dura más que el intervalo entre las fechas que siguen, como un año de espera y luego cada mes. Lo que madura de golpe al terminar sale aparte, como un temporal.
+_Avoid_: cliff, periodo de prueba (es el de la Ley Federal del Trabajo)
+
+**Acciones sin madurar**:
+Las acciones del paquete actual que el titular aún no gana y que perdería al renunciar. Se informan junto al bono de firma de la oferta, sin restarse de ningún total.
+_Avoid_: unvested, acciones pendientes
+
 **Cuánto cuenta**:
 La parte del monto de un componente, de 0 a 100 %, que el titular de verdad recibe o usa. Cada tipo de componente trae su valor por defecto, salvo el reembolso, que lo decide el titular; un descuento cuenta siempre completo.
 _Avoid_: peso, ponderación, valor percibido

@@ -14,10 +14,10 @@ anual del RESICO y la moneda y las zonas horarias de México) salen de fiscal_mx
 --copia; la zona horaria y la moneda del titular, del bloque de 04/PREF-UBICACION. Las ofertas se comparan en neto,
 con el ISR anual y la cuota obrera del IMSS calculados; es la excepción a «Cómo comparar» de 04 (ADR 0015).
 
-Cada componente tiene un tipo (efectivo, especie, reembolso, seguro, variable, temporal, de ley o descuento) y, salvo
-un seguro, suma al neto la parte de su monto que diga «cuánto cuenta» (0-100 %): por defecto todo, salvo un
-reembolso, que no tiene valor por defecto y queda por decidir. El ISR y el IMSS van sobre lo que paga la empresa: de
-un reembolso, la parte que se usa; de los demás, el monto completo. Un variable cuenta 0 en el escenario conservador
+Cada componente tiene un tipo (efectivo, especie, reembolso, seguro, variable, temporal, de ley, descuento o acciones)
+y, salvo un seguro o unas acciones, suma al neto la parte de su monto que diga «cuánto cuenta» (0-100 %): por defecto
+todo, salvo un reembolso, que no tiene valor por defecto y queda por decidir. El ISR y el IMSS van sobre lo que paga
+la empresa: de un reembolso, la parte que se usa; de los demás, el monto completo. Un variable cuenta 0 en el escenario conservador
 y su monto típico en el de referencia; de un rango, el punto más bajo. Un temporal va aparte, fuera de los totales.
 Un componente de ley con monto "ley" vale el mínimo de la Ley Federal del Trabajo sobre el sueldo base: 15 días de
 aguinaldo, o el 25 % de los días de vacaciones de su antigüedad (la que declara el bloque de 04; en la oferta, el
@@ -29,7 +29,21 @@ coaseguro y a quiénes cubre), con los dos lados uno junto al otro, emparejados 
 mejor. Un campo de cobertura "pendiente" queda en una de las listas sin cambiar el resultado. Si solo un lado tiene el
 seguro, el otro resta de su neto, después del ISR, lo que diga la cotización privada del seguro (monto anual, fecha y
 fuente); sin cotización, ese lado queda sin total. Un seguro del paquete actual que la oferta no menciona ni está en
-«no_incluye» cuenta como ausente y se pregunta. En un paquete objetivo o mínimo, un seguro solo se revisa por presencia.
+«no_incluye» cuenta como ausente y se pregunta. En un paquete objetivo o mínimo, un seguro o unas acciones solo se
+revisan por presencia.
+
+Unas acciones tienen un subtipo: asignación en monto o en número (un plan con maduración de un año), plan con
+maduración, opciones o plan de compra con descuento; lo que no encaja en ninguno va como "revisar", con un aviso, y no
+se valora. Valen 0 en el escenario conservador y, en el de referencia, lo que madura en un año típico de su
+calendario (lo asignado entre los años del calendario), al precio que traen, con fecha y fuente (en bolsa, el de
+cierre), por el tipo de cambio, con fecha y fuente, sin proyecciones; unas opciones, el precio menos el de compra, sin
+bajar de 0, por su número; un plan de compra, su descuento por la parte de la aportación máxima que diga «cuánto
+cuenta», que no tiene valor por defecto. El valor al madurar de un plan o una asignación, y el descuento de un plan
+de compra, pagan ISR como sueldo, sin integrar el salario base de cotización; el ISR de las opciones y de la venta no
+se calcula. Un aviso lo dice, y otro, si no hay asignaciones nuevas cada año, el año en que termina el monto. Las de una
+empresa privada van aparte, al precio que dice la empresa, fuera de todo total, como el periodo de espera de un plan
+(lo que madura de golpe la primera vez, si tarda más que el intervalo que sigue) y las acciones sin madurar del
+paquete actual, que se dan junto al bono de firma de la oferta.
 
 En cada escenario, el ingreso del año suma lo mensual (por 12) y lo anual. El concepto fiscal de cada componente, una
 clave de «conceptos» de la tabla fiscal, decide su parte exenta del ISR: nada, todo, hasta un número de UMA diarias
@@ -83,12 +97,13 @@ fiscal), toda la comparación va en bruto, sin la parte fiscal, sin suponer pres
 Si un bloque de 04 falta, está sin llenar o no cumple sus reglas, si --objetivo no es válido, si la oferta no se
 puede leer o no las cumple, o si falta la tabla fiscal o está mal formada, termina con código 2 sin calcular. Un monto
 «pendiente» no se toma como 0 ni se estima: el lado que lo tiene queda sin total, salvo un variable, que el escenario
-de referencia omite, y un temporal, que no entra en los totales. Lo que falta sale en dos listas: «por preguntar al
-reclutador» (lo de la oferta y si trae las prestaciones del objetivo y del mínimo o los seguros del paquete actual) y
-«por decidir» (lo del paquete actual, cuánto cuenta un reembolso, la cotización de un seguro y, de un independiente,
-la de su seguridad social propia y su situación fiscal). Si alguna cambia el resultado, termina con código 1; si no,
-con 0. Si el año de la tabla fiscal no es el actual, calcula igual y lo avisa en la primera línea
-del resumen.
+de referencia omite, como unas acciones, y un temporal, que no entra en los totales. Lo que falta sale en dos listas:
+«por preguntar al reclutador» (lo de la oferta, si trae las prestaciones del objetivo y del mínimo o los seguros del
+paquete actual y si hay asignaciones nuevas de acciones cada año) y «por decidir» (lo del paquete actual, con sus
+acciones sin madurar, cuánto cuenta un reembolso o un plan de compra, el precio de cierre de unas acciones, la
+cotización de un seguro y, de un independiente, la de su seguridad social propia y su situación fiscal). Si alguna
+cambia el resultado, termina con código 1; si no, con 0. Si el año de la tabla fiscal no es el actual, calcula igual y
+lo avisa en la primera línea del resumen.
 
 El resumen va a stdout; el JSON completo, a --salida, que va en el directorio temporal de la sesión, nunca en la copia.
 El script no escribe en los registros ni en los módulos. Solo biblioteca estándar.
@@ -101,9 +116,24 @@ import os
 import re
 import sys
 
-VERSION = "1.6"
+VERSION = "1.7"
 TABLA_FISCAL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fiscal_mx.json")
-TIPOS = ("efectivo", "especie", "reembolso", "seguro", "variable", "temporal", "de_ley", "descuento")
+TIPOS = ("efectivo", "especie", "reembolso", "seguro", "variable", "temporal", "de_ley", "descuento", "acciones")
+# Los subtipos de unas acciones. Lo que no encaja en ninguno va como "revisar" y no se valora
+SUBTIPOS = ("asignacion_monto", "asignacion_numero", "maduracion", "opciones", "compra_con_descuento", "revisar")
+# Los que maduran según un calendario; las asignaciones, en un año
+PLANES = ("asignacion_monto", "asignacion_numero", "maduracion", "opciones")
+# Las que maduran en un año, sin calendario
+ASIGNACIONES = ("asignacion_monto", "asignacion_numero")
+# Las que pagan ISR como sueldo: al madurar, o al comprarse con descuento
+CON_ISR = (*ASIGNACIONES, "maduracion", "compra_con_descuento")
+UN_AÑO = [{"mes": 12, "porcentaje": 100}]
+EMPRESAS = ("en_bolsa", "privada")
+# El valor al madurar de un plan con maduración o de una asignación paga ISR como sueldo y no integra el salario
+# base de cotización (ADR 0015). No es un concepto fiscal de la tabla: el titular no lo escribe
+REGLA_ACCIONES = {"exento_isr": "nada", "tope_prevision_social": False, "sbc": "no_integra"}
+# Los componentes de un paquete objetivo o mínimo que solo se revisan por presencia
+SOLO_PRESENCIA = ("seguro", "acciones")
 # Cuánto cuenta cada tipo por defecto; None: sin valor por defecto. Los que no están no llevan el campo
 CUENTA_POR_DEFECTO = {"efectivo": 100, "especie": 100, "reembolso": None, "variable": 100, "de_ley": 100}
 # El costo de no tener un seguro que el otro lado tiene: no lo escribe nadie, lo agrega la herramienta con su
@@ -191,10 +221,12 @@ def es_rango(x):
 
 def campos_del_tipo(tipo, clase):
     """Los campos obligatorios y los opcionales de un componente de ese tipo. Un seguro no lleva monto ni
-    periodicidad: se compara por su cobertura; en un paquete objetivo o mínimo solo se revisa si la oferta lo trae."""
+    periodicidad: se compara por su cobertura. En un paquete objetivo o mínimo, un seguro o unas acciones solo se
+    revisan por presencia; unas acciones del paquete actual o de la oferta llevan los campos de su subtipo
+    (campos_de_acciones)."""
+    if tipo in SOLO_PRESENCIA and clase in DECLARADOS:
+        return {"nombre", "tipo", "fuente"}, set()
     if tipo == "seguro":
-        if clase in DECLARADOS:
-            return {"nombre", "tipo", "fuente"}, set()
         return {"nombre", "tipo", "moneda", "fuente", *COBERTURA}, {"cotizacion"}
     obligatorios = set(COMUNES)
     if tipo not in SIN_CONCEPTO:
@@ -226,19 +258,25 @@ def comprobar_componente(c, i, conceptos, mal, sin_llenar, clase, moneda):
     if declarado and FUERA in c:
         mal(f"«{nombre}»: un paquete objetivo o mínimo dice lo que el titular quiere recibir, en nómina; no lleva "
             f"{FUERA}.")
+    if tipo == "acciones" and not declarado:
+        comprobar_acciones(c, nombre, mal, sin_llenar, clase, moneda)
+        return
     obligatorios, opcionales = campos_del_tipo(tipo, clase)
     extra = set(c) - obligatorios - opcionales
-    if extra and tipo == "seguro" and declarado:
-        mal(f"«{nombre}»: en un paquete objetivo o mínimo, un seguro lleva solo nombre, tipo y fuente: la "
-            f"herramienta revisa si la oferta lo trae y no decide qué cobertura es mejor; tiene "
+    if extra and tipo in SOLO_PRESENCIA and declarado:
+        mal(f"«{nombre}»: en un paquete objetivo o mínimo, un componente {tipo} lleva solo nombre, tipo y fuente: "
+            f"la herramienta revisa si la oferta lo trae, sin valorarlo ni decidir cuál es mejor; tiene "
             f"{', '.join(sorted(extra))}.")
     elif extra:
         mal(f"«{nombre}» tiene campos que no lleva un componente {tipo}: {', '.join(sorted(extra))}.")
     faltan = sorted(obligatorios - set(c))
     if faltan:
         mal(f"«{nombre}» no tiene {', '.join(faltan)}; cada componente lleva todos los campos de su tipo.")
-    if tipo == "seguro":
-        comprobar_seguro(c, nombre, mal, sin_llenar, clase, moneda)
+    if tipo in SOLO_PRESENCIA:
+        if not es_texto(c["fuente"]):
+            mal(f"«{nombre}» no tiene fuente.")
+        if tipo == "seguro" and not declarado:
+            comprobar_seguro(c, nombre, mal, sin_llenar, clase, moneda)
         return
     if c["monto"] is None:
         mal(sin_llenar)
@@ -280,6 +318,12 @@ def comprobar_componente(c, i, conceptos, mal, sin_llenar, clase, moneda):
     if FUERA in c and not (c[FUERA] is True and not c.get("base") and concepto == "sueldo"):
         mal(f"«{nombre}»: {FUERA} va como true en un efectivo con concepto \"sueldo\" que la empresa paga fuera de "
             "nómina; el sueldo base es lo que paga en nómina, y la parte fuera de nómina va en otro componente.")
+    comprobar_cuenta(c, nombre, mal, clase)
+
+
+def comprobar_cuenta(c, nombre, mal, clase):
+    """Cuánto cuenta un componente, si lo lleva: porcentaje, motivo y fuente, que fuera de la oferta cita al
+    titular."""
     if "cuenta" in c:
         q = c["cuenta"]
         if not (isinstance(q, dict) and set(q) == {"porcentaje", "motivo", "fuente"} and es_monto(q["porcentaje"])
@@ -290,12 +334,103 @@ def comprobar_componente(c, i, conceptos, mal, sin_llenar, clase, moneda):
                 "(PREF-FUENTES).")
 
 
-def comprobar_seguro(c, nombre, mal, sin_llenar, clase, moneda):
-    """Un seguro del paquete actual o de la oferta: sus campos de cobertura y su cotización privada, si la tiene."""
+def campos_de_acciones(c, clase):
+    """Los campos obligatorios y los opcionales de unas acciones de ese subtipo, en el paquete actual o la oferta."""
+    sub = c["subtipo"]
+    if sub == "revisar":
+        return {"nombre", "tipo", "subtipo", "descripcion", "fuente"}, set()
+    obligatorios = {"nombre", "tipo", "subtipo", "empresa", "moneda", "fuente"} | {
+        "asignacion_monto": {"monto"}, "asignacion_numero": {"numero", "precio"}, "maduracion": {"calendario"},
+        "opciones": {"numero", "precio", "precio_compra", "calendario"},
+        "compra_con_descuento": {"monto", "descuento_porcentaje"}}[sub]
+    opcionales = {"tipo_de_cambio"} | ({"numero", "precio", "monto"} if sub == "maduracion" else set())
+    if sub == "compra_con_descuento":
+        opcionales.add("cuenta")
+    else:
+        opcionales |= {"asignaciones_nuevas", *({"sin_madurar"} if clase == "actual" else set())}
+    return obligatorios, opcionales
+
+
+def comprobar_acciones(c, nombre, mal, sin_llenar, clase, moneda):
+    """Unas acciones del paquete actual o de la oferta, con las reglas de su subtipo (04/PREF-PAQUETE, «Acciones»):
+    sus montos y precios van en su moneda, con el tipo de cambio si no es la de 04/PREF-UBICACION."""
+    sub = c.get("subtipo")
+    if sub not in SUBTIPOS:
+        mal(f"«{nombre}»: subtipo de unas acciones debe ser uno de {', '.join(SUBTIPOS)}; lo que no encaje en "
+            f"ninguno va como \"revisar\", con su descripcion, y no se valora; dice {sub!r}.")
+    if sub in ASIGNACIONES and "calendario" in c:
+        mal(f"«{nombre}»: las asignaciones en monto o en número maduran en un año; no llevan calendario. Si maduran "
+            "en varios años, son un plan con maduración (\"maduracion\").")
+    if "sin_madurar" in c and clase != "actual":
+        mal(f"«{nombre}»: sin_madurar va solo en el paquete actual: las acciones que el titular perdería al "
+            "renunciar.")
+    obligatorios, opcionales = campos_de_acciones(c, clase)
+    extra = set(c) - obligatorios - opcionales
+    if extra:
+        mal(f"«{nombre}» tiene campos que no llevan unas acciones {sub}: {', '.join(sorted(extra))}.")
+    faltan = sorted(obligatorios - set(c))
+    if faltan:
+        mal(f"«{nombre}» no tiene {', '.join(faltan)}; cada componente lleva todos los campos de su tipo.")
+    if None in c.values():
+        mal(sin_llenar)
     if not es_texto(c["fuente"]):
         mal(f"«{nombre}» no tiene fuente.")
-    if clase in DECLARADOS:
+    if sub == "revisar":
+        if not es_texto(c["descripcion"]):
+            mal(f"«{nombre}»: descripcion dice, con las palabras del titular o del reclutador, qué son estas acciones.")
         return
+    if c["empresa"] not in EMPRESAS:
+        mal(f"«{nombre}»: empresa es \"en_bolsa\" si sus acciones cotizan en una bolsa de valores, o \"privada\" si "
+            f"no; dice {c['empresa']!r}.")
+    m = c["moneda"]
+    if not (isinstance(m, str) and re.fullmatch(r"[A-Z]{3}", m)):
+        mal(f"«{nombre}»: moneda es la de sus precios y montos, en ISO 4217, de tres letras; dice {m!r}.")
+    if m != moneda and "tipo_de_cambio" not in c:
+        mal(f"«{nombre}»: sus precios van en {m}, que no es {moneda}, la de 04/PREF-UBICACION; lleva tipo_de_cambio: "
+            f"cuántos {moneda} vale un {m}, con valor, fecha (AAAA-MM-DD) y fuente.")
+    if m == moneda and "tipo_de_cambio" in c:
+        mal(f"«{nombre}»: sus precios ya van en {moneda}, la de 04/PREF-UBICACION; no lleva tipo de cambio.")
+    t = c.get("tipo_de_cambio")
+    if t is not None and not (isinstance(t, dict) and set(t) == {"valor", "fecha", "fuente"} and es_monto(t["valor"])
+                              and t["valor"] > 0 and es_fecha(t["fecha"]) and es_texto(t["fuente"])):
+        mal(f"«{nombre}»: tipo_de_cambio es un objeto con valor (cuántos {moneda} vale un {m}), fecha (AAAA-MM-DD) y "
+            "fuente.")
+    if sub == "maduracion" and (("monto" in c) == ("numero" in c) or ("numero" in c) != ("precio" in c)):
+        mal(f"«{nombre}»: un plan con maduración lleva \"numero\" y \"precio\" si se asignó en acciones, o solo "
+            "\"monto\" si se asignó en dinero: numero o monto, no los dos.")
+    for campo in ("numero", "monto", "precio_compra"):
+        if campo in c and not (es_monto(c[campo]) or c[campo] == PENDIENTE):
+            mal(f"«{nombre}»: {campo} debe ser un número, sin signos ni comas, o \"pendiente\"; dice {c[campo]!r}.")
+    if "precio" in c and not (c["precio"] == PENDIENTE or (
+            isinstance(c["precio"], dict) and set(c["precio"]) == {"monto", "fecha", "fuente"}
+            and es_monto(c["precio"]["monto"]) and es_fecha(c["precio"]["fecha"]) and es_texto(c["precio"]["fuente"]))):
+        cual = "el de cierre de la bolsa" if c["empresa"] == "en_bolsa" else "el que dice la empresa"
+        mal(f"«{nombre}»: precio es el precio por acción en {m}, {cual}: un objeto con monto, fecha (AAAA-MM-DD) y "
+            "fuente, sin proyecciones, o \"pendiente\".")
+    d = c.get("descuento_porcentaje", 0)
+    if not ((es_monto(d) and d <= 100) or d == PENDIENTE):
+        mal(f"«{nombre}»: descuento_porcentaje es el descuento sobre el precio, de 0 a 100, o \"pendiente\"; dice "
+            f"{d!r}.")
+    cal = c.get("calendario", PENDIENTE)
+    if not (cal == PENDIENTE or (
+            isinstance(cal, list) and cal
+            and all(isinstance(x, dict) and set(x) == {"mes", "porcentaje"} and es_entero(x["mes"]) and x["mes"] >= 1
+                    and es_monto(x["porcentaje"]) and x["porcentaje"] > 0 for x in cal)
+            and all(a["mes"] < b["mes"] for a, b in zip(cal, cal[1:]))
+            and abs(sum(x["porcentaje"] for x in cal) - 100) < 0.01)):
+        mal(f"«{nombre}»: calendario es la lista, en orden, de cada fecha en que madura una parte: el mes desde el "
+            "inicio (\"mes\", desde 1) y el porcentaje de la asignación que madura (\"porcentaje\"), que suman 100; o "
+            "\"pendiente\".")
+    if "asignaciones_nuevas" in c and not isinstance(c["asignaciones_nuevas"], bool):
+        mal(f"«{nombre}»: asignaciones_nuevas es true si hay asignaciones nuevas cada año, o false si no.")
+    if "sin_madurar" in c and not es_monto(c["sin_madurar"]):
+        mal(f"«{nombre}»: sin_madurar son las acciones que aún no maduran (en número; en un plan en monto, en dinero), "
+            "una cifra sin signos ni comas.")
+    comprobar_cuenta(c, nombre, mal, clase)
+
+
+def comprobar_seguro(c, nombre, mal, sin_llenar, clase, moneda):
+    """Un seguro del paquete actual o de la oferta: sus campos de cobertura y su cotización privada, si la tiene."""
     if None in (c["suma_asegurada"], c["deducible"], c["coaseguro"], c["cubre"]):
         mal(sin_llenar)
     for campo in ("suma_asegurada", "deducible"):
@@ -677,6 +812,10 @@ def preparar(componentes, fiscal, antiguedad):
     filas = []
     # Un seguro se compara por su cobertura (comparar_seguros), fuera del neto
     for c in (c for c in componentes if c["tipo"] != "seguro"):
+        if c["tipo"] == "acciones":
+            if c["subtipo"] != "revisar":
+                filas.append(fila_de_acciones(c))
+            continue
         m, faltan = c["monto"], []
         if m == PENDIENTE:
             m, faltan = None, ["monto"]
@@ -704,6 +843,70 @@ def preparar(componentes, fiscal, antiguedad):
     return filas
 
 
+def valorar_acciones(c):
+    """El valor de unas acciones en la moneda de 04, sin proyecciones: al precio que trae (en bolsa, el de cierre),
+    por el tipo de cambio. Un plan vale en un año típico lo que madura en total entre los años de su calendario; una
+    asignación madura en un año. Unas opciones valen el precio menos el de compra, sin bajar de 0, por su número; un
+    plan de compra con descuento, el descuento por la parte de la aportación máxima que dice «cuánto cuenta». En
+    «faltan», los datos "pendiente" (y "cuenta" si el plan de compra no la lleva); con alguno, el valor es None. El
+    periodo de espera es el primer mes en que madura algo cuando pasa del intervalo entre las dos primeras fechas, y
+    su monto, lo que madura ese mes."""
+    sub, faltan = c["subtipo"], []
+    tc = c.get("tipo_de_cambio", {}).get("valor", 1)
+
+    def dato(campo):
+        if c.get(campo) == PENDIENTE:
+            faltan.append(campo)
+            return None
+        return c.get(campo)
+
+    if sub == "compra_con_descuento":
+        monto, descuento = dato("monto"), dato("descuento_porcentaje")
+        if "cuenta" not in c:
+            faltan.append("cuenta")
+        anual = None if faltan else monto * tc * c["cuenta"]["porcentaje"] / 100 * descuento / 100
+        return {"faltan": faltan, "valor_total": anual, "valor_anual": anual, "años": None, "espera": None,
+                "sin_madurar": None}
+    calendario = UN_AÑO if sub in ASIGNACIONES else dato("calendario")
+    if "monto" in c:
+        monto = dato("monto")
+        unidad, total = None, None if monto is None else monto * tc
+    else:
+        numero, p = dato("numero"), dato("precio")
+        p = None if p is None else p["monto"]
+        if sub == "opciones":
+            compra = dato("precio_compra")
+            unidad = None if None in (p, compra) else max(0.0, p - compra) * tc
+        else:
+            unidad = None if p is None else p * tc
+        total = None if None in (numero, unidad) else numero * unidad
+    años = None if calendario is None else math.ceil(calendario[-1]["mes"] / 12)
+    espera = None
+    if calendario and len(calendario) >= 2 and calendario[0]["mes"] > calendario[1]["mes"] - calendario[0]["mes"]:
+        espera = {"meses": calendario[0]["mes"],
+                  "monto": None if total is None else total * calendario[0]["porcentaje"] / 100}
+    sin_madurar = None
+    if "sin_madurar" in c:
+        # En un plan en monto, lo que no ha madurado va en dinero; en los demás, en número de acciones
+        por = tc if "monto" in c else unidad
+        sin_madurar = None if por is None else c["sin_madurar"] * por
+    return {"faltan": faltan, "valor_total": total, "valor_anual": None if None in (total, años) else total / años,
+            "años": años, "espera": espera, "sin_madurar": sin_madurar}
+
+
+def fila_de_acciones(c):
+    """La fila de preparar de unas acciones: anual, por su valor en un año típico. Las de un plan con maduración o
+    una asignación, y el descuento de un plan de compra, llevan el concepto interno «acciones» (ISR como sueldo, sin
+    integrar el salario base de cotización); las opciones, ninguno: no se calcula su ISR al ejercerlas."""
+    v = valorar_acciones(c)
+    cuenta = c["cuenta"]["porcentaje"] if "cuenta" in c else (None if c["subtipo"] == "compra_con_descuento" else 100)
+    valor = None if v["faltan"] else v["valor_anual"]
+    return {"nombre": c["nombre"], "tipo": "acciones", "subtipo": c["subtipo"], "empresa": c["empresa"],
+            "concepto": "acciones" if c["subtipo"] in CON_ISR else None,
+            "periodicidad": "anual", "monto": c.get("monto"), "monto_usado": v["valor_anual"], "cuenta": cuenta,
+            "periodo": valor, "pagado": valor, "faltan": v["faltan"], "valoracion": v, "componente": c}
+
+
 def isr_de_tarifa(gravado, tramos):
     """El ISR de la tarifa anual (art. 152): cuota fija más el porcentaje del excedente sobre el límite inferior."""
     tramo = None
@@ -717,7 +920,7 @@ def isr_de_tarifa(gravado, tramos):
 
 TOTALES = ("bruto_anual", "fuera_de_nomina_anual", "exento_anual", "gravado_anual", "isr_tarifa", "subsidio_anual",
            "isr_anual", "sbc_diario", "imss_obrero_anual", "descuentos_anual", "costo_seguros_anual",
-           "seguridad_social_anual", "no_cuenta_anual", "neto_anual", "neto_mensual")
+           "seguridad_social_anual", "no_cuenta_anual", "acciones_anual", "neto_anual", "neto_mensual")
 
 
 def isr_resico(ingreso, tramos):
@@ -737,10 +940,15 @@ def por_concepto(filas, repartir):
                     for f in suyas)
 
 
+def conceptos_con_acciones(fiscal):
+    """Los conceptos fiscales de la tabla, más la regla interna de las acciones (REGLA_ACCIONES)."""
+    return {**fiscal["conceptos"], "acciones": REGLA_ACCIONES}
+
+
 def exentar(filas, fiscal):
     """La parte exenta del ISR de cada fila, en «exento_anual», con los topes de su concepto y el tope general de
     previsión social (LISR art. 93)."""
-    conceptos, uma = fiscal["conceptos"], fiscal["uma"]
+    conceptos, uma = conceptos_con_acciones(fiscal), fiscal["uma"]
     sueldo = sum(f["anual"] for f in filas if f["concepto"] == "sueldo")
 
     def tope(suyas):
@@ -774,7 +982,7 @@ def exentar(filas, fiscal):
 def integrar(filas, fiscal):
     """Lo que integra cada fila al salario base de cotización diario (LSS art. 27), en «sbc_diario», y la cuota
     obrera anual del lado sobre el total, con su tope (LSS art. 28)."""
-    conceptos, uma, imss = fiscal["conceptos"], fiscal["uma"], fiscal["imss_obrero"]
+    conceptos, uma, imss = conceptos_con_acciones(fiscal), fiscal["uma"], fiscal["imss_obrero"]
 
     def integra(suyas):
         diario, regla = sum(f["parte"] for f in suyas), conceptos[suyas[0]["concepto"]]["sbc"]
@@ -805,14 +1013,15 @@ def escenario(filas, cual, fiscal, regimen=ASALARIADO):
     subsidio y cuota obrera), BRUTO (sin impuestos), RESICO o actividad profesional con sus deducciones (sin
     exenciones, subsidio ni IMSS)."""
     vacio = {**dict.fromkeys(TOTALES), "componentes": [], "omite": []}
-    if any(f["faltan"] and f["tipo"] not in ("variable", "temporal") for f in filas):
+    if any(f["faltan"] and f["tipo"] not in ("variable", "temporal", "acciones") for f in filas):
         return vacio
-    calculo, omite, fuera = [], [], []
+    calculo, omite, fuera, sin_isr = [], [], [], []
     for f in filas:
-        if f["tipo"] in SIN_CONCEPTO:
+        # Las acciones de una empresa privada van aparte, fuera de todo total
+        if f["tipo"] in SIN_CONCEPTO or f.get("empresa") == "privada":
             continue
         periodo, valor = f["pagado"], f["periodo"]
-        if f["tipo"] == "variable" and cual == "conservador":
+        if f["tipo"] in ("variable", "acciones") and cual == "conservador":
             periodo = valor = 0.0
         elif periodo is None:
             omite.append(f["nombre"])
@@ -820,9 +1029,12 @@ def escenario(filas, cual, fiscal, regimen=ASALARIADO):
         veces = PERIODICIDADES[f["periodicidad"]]
         fila = {"nombre": f["nombre"], "concepto": f["concepto"], "periodicidad": f["periodicidad"],
                 "periodo": periodo, "anual": periodo * veces, "cuenta_anual": valor * veces,
-                **({"honorarios": True} if f.get("honorarios") else {})}
-        # Lo que se paga fuera de nómina llega completo: no entra en el ISR ni en el IMSS
-        (fuera if f.get(FUERA) else calculo).append(fila)
+                **({"honorarios": True} if f.get("honorarios") else {}),
+                **({"acciones": True} if f["tipo"] == "acciones" else {})}
+        # Lo que se paga fuera de nómina llega completo: no entra en el ISR ni en el IMSS. Tampoco el valor de unas
+        # opciones, cuyo ISR al ejercerlas no se calcula
+        (fuera if f.get(FUERA) else sin_isr if f["tipo"] == "acciones" and f["concepto"] is None
+         else calculo).append(fila)
     calc = regimen["calculo"]
     if calc == "asalariado":
         exentar(calculo, fiscal)
@@ -855,9 +1067,12 @@ def escenario(filas, cual, fiscal, regimen=ASALARIADO):
     descuentos, seguros, seguridad = restar("descuento"), restar(COSTO_SEGURO), restar(SEGURIDAD_SOCIAL)
     fuera_anual = sum(f["anual"] for f in fuera)
     for f in fuera:
-        f.update({FUERA: True, "exento_anual": 0.0, "gravado_anual": 0.0, "sbc_diario": 0.0})
-    bruto += fuera_anual
-    calculo += fuera
+        f[FUERA] = True
+    for f in fuera + sin_isr:
+        f.update({"exento_anual": 0.0, "gravado_anual": 0.0, "sbc_diario": 0.0})
+    bruto += fuera_anual + sum(f["anual"] for f in sin_isr)
+    calculo += fuera + sin_isr
+    acciones = sum(f["anual"] for f in calculo if f.get("acciones"))
     no_cuenta = bruto - sum(f["cuenta_anual"] for f in calculo)
     neto = bruto - isr - cuota_imss - descuentos - seguros - seguridad - no_cuenta
     for f in calculo:
@@ -867,7 +1082,7 @@ def escenario(filas, cual, fiscal, regimen=ASALARIADO):
             "gravado_anual": gravado, "isr_tarifa": tarifa, "tasa_resico": tasa_resico,
             "meses_con_subsidio": meses, "subsidio_anual": subsidio, "isr_anual": isr, "sbc_diario": sbc,
             "imss_obrero_anual": cuota_imss, "descuentos_anual": descuentos, "costo_seguros_anual": seguros,
-            "seguridad_social_anual": seguridad, "no_cuenta_anual": no_cuenta,
+            "seguridad_social_anual": seguridad, "no_cuenta_anual": no_cuenta, "acciones_anual": acciones,
             "neto_anual": neto,
             "neto_mensual": neto / 12, "componentes": calculo, "omite": omite}
 
@@ -876,12 +1091,57 @@ def calcular(componentes, fiscal, antiguedad, regimen=ASALARIADO):
     """Un lado de la comparación: sus componentes, sus dos escenarios y los temporales, que van aparte."""
     filas = preparar(componentes, fiscal, antiguedad)
     lado = {e: escenario(filas, e, fiscal, regimen) for e in ESCENARIOS}
+    # Lo que aportan las acciones al neto de referencia: ese neto menos el mismo escenario sin ellas
+    ref = lado["referencia"]
+    sin = escenario([f for f in filas if f["tipo"] != "acciones"], "referencia", fiscal, regimen)["neto_anual"]
+    ref["acciones_neto_anual"] = None if None in (ref["neto_anual"], sin) else ref["neto_anual"] - sin
+    ref["acciones_parte_porcentaje"] = (round(ref["acciones_neto_anual"] / ref["neto_anual"] * 100, 2)
+                                        if ref["acciones_anual"] and ref["neto_anual"] else None)
     lado["aparte"] = [{"nombre": f["nombre"], "monto": f["monto_usado"], "periodicidad": f["periodicidad"],
                        "duracion": f["duracion"]} for f in filas if f["tipo"] == "temporal"]
-    lado["componentes"] = [{k: v for k, v in f.items() if k not in ("periodo", "pagado", "faltan", "honorarios")}
+    acciones = [f for f in filas if f["tipo"] == "acciones"]
+    # El periodo de espera de un plan en bolsa va aparte, como un temporal; el de una empresa privada, en su línea
+    lado["aparte"] += [{"nombre": f"{f['nombre']}, periodo de espera", "monto": redondo(e["monto"]),
+                        "periodicidad": PAGO_UNICO, "espera_meses": e["meses"],
+                        "duracion": f"periodo de espera de {e['meses']} meses: no madura nada hasta que termine, y "
+                                    "entonces madura esto de golpe (escenario de referencia)"}
+                       for f in acciones if f["empresa"] == "en_bolsa" and (e := f["valoracion"]["espera"])]
+    lado["acciones"] = [detalle_de_acciones(f) for f in acciones if f["empresa"] == "en_bolsa"]
+    lado["acciones_privadas"] = [detalle_de_acciones(f) for f in acciones if f["empresa"] == "privada"]
+    lado["revisar"] = [{"nombre": c["nombre"], "descripcion": c["descripcion"]} for c in componentes
+                       if c["tipo"] == "acciones" and c["subtipo"] == "revisar"]
+    lado["sin_madurar"] = sin_madurar(acciones)
+    lado["componentes"] = [{k: v for k, v in f.items()
+                            if k not in ("periodo", "pagado", "faltan", "honorarios", "valoracion", "componente")}
                            for f in filas]
     lado["filas"] = filas
     return lado
+
+
+def redondo(x):
+    return None if x is None else round(x, 2)
+
+
+def detalle_de_acciones(f):
+    """Unas acciones como van a la salida: su valor, de dónde sale y lo que les falta."""
+    c, v = f["componente"], f["valoracion"]
+    return {"nombre": c["nombre"], "subtipo": c["subtipo"], "empresa": c["empresa"], "moneda": c["moneda"],
+            **{k: c[k] for k in ("numero", "monto", "precio", "precio_compra", "descuento_porcentaje", "calendario",
+                                 "tipo_de_cambio", "asignaciones_nuevas") if k in c},
+            "valor_total": redondo(v["valor_total"]), "valor_anual": redondo(v["valor_anual"]), "años": v["años"],
+            "espera_meses": v["espera"] and v["espera"]["meses"], "faltan": v["faltan"]}
+
+
+def sin_madurar(acciones):
+    """Las acciones sin madurar de un paquete, que el titular perdería al renunciar, o None si ninguna lo dice. El
+    total suma las de empresas en bolsa; las de una empresa privada van en la lista, fuera de él."""
+    con = [f for f in acciones if "sin_madurar" in f["componente"]]
+    if not con:
+        return None
+    lista = [{"nombre": f["nombre"], "empresa": f["empresa"], "monto": redondo(f["valoracion"]["sin_madurar"])}
+             for f in con]
+    en_bolsa = [x["monto"] for x in lista if x["empresa"] == "en_bolsa"]
+    return {"total": None if not en_bolsa or None in en_bolsa else round(sum(en_bolsa), 2), "acciones": lista}
 
 
 def aportaciones_patronales(sbc, fiscal):
@@ -1069,6 +1329,14 @@ def pendientes(lado, titulo, del_titular):
         for falta in f["faltan"]:
             if falta == "base":
                 continue
+            if f["tipo"] == "acciones":
+                # El precio de una empresa en bolsa no se le pregunta al reclutador: es el de cierre
+                cierre = falta == "precio" and f["empresa"] == "en_bolsa"
+                lista = decidir if del_titular or falta == "cuenta" or cierre else preguntar
+                fuera = " (empresa privada, fuera de los totales)" if f["empresa"] == "privada" else ""
+                lista.append({"texto": f"{titulo}, «{f['nombre']}»: {FALTA_EN_ACCIONES[falta]}{fuera}",
+                              "cambia_resultado": f["empresa"] == "en_bolsa"})
+                continue
             if falta == "cuenta":
                 texto = "cuánto cuenta, de 0 a 100 % (qué parte usarías)"
             elif f["tipo"] == "variable":
@@ -1080,6 +1348,55 @@ def pendientes(lado, titulo, del_titular):
             lista = decidir if del_titular or falta == "cuenta" else preguntar
             lista.append({"texto": f"{titulo}, «{f['nombre']}»: {texto}", "cambia_resultado": True})
     return preguntar, decidir
+
+
+FALTA_EN_ACCIONES = {
+    "numero": "el número de acciones (sin él, el escenario de referencia las omite)",
+    "monto": "su monto (sin él, el escenario de referencia las omite)",
+    "precio": "su precio por acción, con fecha y fuente: en bolsa, el de cierre; en una empresa privada, el que dice "
+              "la empresa",
+    "precio_compra": "el precio de compra de las opciones (sin él, el escenario de referencia las omite)",
+    "calendario": "su calendario de maduración: en qué meses madura qué parte (sin él, el escenario de referencia "
+                  "las omite)",
+    "descuento_porcentaje": "su porcentaje de descuento sobre el precio (sin él, el escenario de referencia lo omite)",
+    "cuenta": "cuánto cuenta: qué parte de la aportación máxima aportarías, de 0 a 100 %",
+}
+
+
+def preguntas_de_acciones(paquete, titulo, del_titular):
+    """De los planes de un paquete: si hay asignaciones nuevas cada año, si no lo dice, y, en el paquete actual,
+    cuántas acciones no han madurado. No cambian las cifras. Da (por preguntar, por decidir)."""
+    preguntar, decidir = [], []
+    for c in (c for c in paquete["componentes"] if c["tipo"] == "acciones" and c.get("subtipo") in PLANES):
+        if "asignaciones_nuevas" not in c:
+            (decidir if del_titular else preguntar).append({
+                "texto": f"{titulo}, «{c['nombre']}»: ¿hay asignaciones nuevas cada año? (no se supone: sin ellas, su "
+                         "monto anual termina cuando madura lo asignado)", "cambia_resultado": False})
+        if del_titular and "sin_madurar" not in c:
+            decidir.append({"texto": f"{titulo}, «{c['nombre']}»: ¿cuántas acciones sin madurar tienes hoy? (las que "
+                                     "perderías al renunciar; si el plan es en monto, en dinero)",
+                            "cambia_resultado": False})
+    return preguntar, decidir
+
+
+def avisos_de_acciones(lado, quien, en_neto):
+    """Los avisos, en lenguaje sencillo, de las acciones de un lado: lo que no encaja en un subtipo, cuándo termina
+    un plan sin asignaciones nuevas y, en neto, qué ISR se calcula y cuál no. quien: «la oferta» o «el paquete
+    actual»."""
+    avisos = [f"AVISO: {quien}, «{x['nombre']}»: son acciones que no encajan en ningún subtipo ({x['descripcion']}); "
+              "quedan para revisar con el titular y no se valoran." for x in lado["revisar"]]
+    for x in lado["acciones"] + lado["acciones_privadas"]:
+        if x["subtipo"] in PLANES and x.get("asignaciones_nuevas") is not True and x["años"]:
+            avisos.append(f"AVISO: {quien}, «{x['nombre']}»: lo asignado madura en {x['años']} "
+                          f"año{'s' if x['años'] > 1 else ''}; sin asignaciones nuevas, su monto anual en acciones "
+                          f"termina en el año {x['años']}.")
+    if en_neto and lado["acciones"] + lado["acciones_privadas"]:
+        avisos.append(f"AVISO: {quien} trae acciones. El valor al madurar de un plan con maduración o de una "
+                      "asignación, y el descuento de un plan de compra, se suman al ingreso gravado del año, en el "
+                      "escenario de referencia: pagan ISR como sueldo y no integran el salario base de cotización, así "
+                      "que no cambian la cuota del IMSS. No se calcula el ISR de las opciones al ejercerlas ni el de la "
+                      "venta de las acciones: dependen de lo que hagas después.")
+    return avisos
 
 
 def pregunta_de_ley(conceptos):
@@ -1112,7 +1429,7 @@ def presencia(declarado, oferta):
     "sin_confirmar"."""
     trae = {clave_de(c["nombre"]) for c in oferta["componentes"]}
     no = {clave_de(n) for n in oferta.get("no_incluye", [])}
-    return [{"nombre": c["nombre"], "con_monto": c["tipo"] != "seguro" and c["monto"] != CUALQUIERA,
+    return [{"nombre": c["nombre"], "con_monto": c["tipo"] not in SOLO_PRESENCIA and c["monto"] != CUALQUIERA,
              "en_la_oferta": "trae" if clave_de(c["nombre"]) in trae
              else "no_incluye" if clave_de(c["nombre"]) in no else "sin_confirmar"}
             for c in declarado["componentes"] if not c.get("base") and c["tipo"] != "de_ley"]
@@ -1125,7 +1442,7 @@ def lado_declarado(declarado, oferta, fiscal, modo):
     («lados»), el de la oferta y si aplica la ley mexicana («ley_mx»)."""
     prestaciones = presencia(declarado, oferta)
     con_monto = {"componentes": [c for c in declarado["componentes"]
-                                 if c["tipo"] != "seguro" and c["monto"] != CUALQUIERA]}
+                                 if c["tipo"] not in SOLO_PRESENCIA and c["monto"] != CUALQUIERA]}
     if modo["ley_mx"]:
         completar_de_ley(con_monto, es_oferta=False)
     lado = calcular(con_monto["componentes"], fiscal, 1, modo["lados"])
@@ -1263,6 +1580,7 @@ def linea_de_escenario(titulo, nombre, e, en_bruto=False):
     if e["neto_anual"] is not None:
         linea += (f" (bruto anual {pesos(e['bruto_anual'])}"
                   + (f", fuera de nómina {pesos(e['fuera_de_nomina_anual'])}" if e["fuera_de_nomina_anual"] else "")
+                  + (f", acciones {pesos(e['acciones_anual'])}" if e["acciones_anual"] else "")
                   + ("" if en_bruto else f", exento {pesos(e['exento_anual'])}, ISR anual "
                      f"{pesos(e['isr_anual'])}" + (f" (RESICO, tasa {e['tasa_resico']:g} %)"
                                                    if e["tasa_resico"] is not None else "")
@@ -1274,6 +1592,9 @@ def linea_de_escenario(titulo, nombre, e, en_bruto=False):
                      if e["seguridad_social_anual"] else "")
                   + (f", sin contar por cuánto cuenta {pesos(e['no_cuenta_anual'])}" if e["no_cuenta_anual"]
                      else "") + ")")
+    if e.get("acciones_parte_porcentaje") is not None:
+        linea += (f"; las acciones aportan {pesos(e['acciones_neto_anual'])} de su {total} anual, el "
+                  f"{e['acciones_parte_porcentaje']:.2f} %")
     if e["omite"]:
         linea += "; omite " + ", ".join(f"«{n}»" for n in e["omite"]) + ", sin monto típico"
     return linea
@@ -1369,6 +1690,53 @@ def linea_de_valor_perdido(titulo, vp):
             f"{total}: " + "; ".join(partes) + ".")
 
 
+def lineas_de_acciones(titulo, lado):
+    """Las acciones de un lado: las de empresas en bolsa, con su valor en el escenario de referencia y de dónde sale
+    (precio de cierre y tipo de cambio, con fecha y fuente), y las de empresas privadas, aparte."""
+    def una(x):
+        partes = [f"{pesos(x['valor_anual'])} al año"]
+        if x["años"]:
+            partes.append(f"madura en {x['años']} año{'s' if x['años'] > 1 else ''}, {pesos(x['valor_total'])} en "
+                          "total")
+        if x["espera_meses"] and x["empresa"] == "privada":
+            partes.append(f"periodo de espera de {x['espera_meses']} meses")
+        p = x.get("precio")
+        if isinstance(p, dict):
+            numero = f"{x['numero']:g} acciones a " if isinstance(x.get("numero"), (int, float)) else ""
+            partes.append(f"{numero}{pesos(p['monto'])} {x['moneda']} por acción, precio del {p['fecha']} "
+                          f"({p['fuente']})" + (f", menos el precio de compra de {pesos(x['precio_compra'])}"
+                                                if isinstance(x.get("precio_compra"), (int, float)) else ""))
+        t = x.get("tipo_de_cambio")
+        if t:
+            partes.append(f"tipo de cambio {t['valor']:g} del {t['fecha']} ({t['fuente']})")
+        return f"«{x['nombre']}» " + "; ".join(partes)
+
+    lineas = []
+    if lado["acciones"]:
+        lineas.append(f"{titulo}, acciones de empresas en bolsa (solo en el escenario de referencia, sin proyecciones): "
+                      + " · ".join(map(una, lado["acciones"])) + ".")
+    if lado["acciones_privadas"]:
+        lineas.append(f"{titulo}, acciones de empresa privada (aparte, fuera de todo total, al precio que dice la "
+                      "empresa): " + " · ".join(map(una, lado["acciones_privadas"])) + ".")
+    return lineas
+
+
+def linea_sin_madurar(res):
+    """Las acciones sin madurar del paquete actual, junto al bono de firma de la oferta, sin restarse de nada."""
+    s = res["actual"] and res["actual"]["sin_madurar"]
+    if not s:
+        return []
+    partes = ([pesos(s["total"])] if any(x["empresa"] == "en_bolsa" for x in s["acciones"]) else []) + [
+        f"«{x['nombre']}», de empresa privada, {pesos(x['monto'])} al precio que dice la empresa"
+        for x in s["acciones"] if x["empresa"] == "privada"]
+    temporales = [t for t in res["oferta"]["aparte"] if not t.get("espera_meses")]
+    return ["Acciones sin madurar que perderías al dejar el paquete actual: " + "; ".join(partes)
+            + " (no se restan de ningún total). "
+            + ("Compáralas con los pagos temporales de la oferta, como un bono de firma: "
+               + "; ".join(f"«{t['nombre']}» {pesos(t['monto'])}" for t in temporales)
+               if temporales else "La oferta no trae bono de firma") + "."]
+
+
 def o_pendiente(x, como):
     """Un campo de cobertura como lo muestra el resumen: «pendiente», o su valor escrito con como."""
     return PENDIENTE if x == PENDIENTE else como(x)
@@ -1407,6 +1775,7 @@ def resumen(res):
     for clave, titulo in lados:
         for nombre in ESCENARIOS:
             lineas.append(linea_de_escenario(titulo, nombre, res[clave][nombre], en_bruto))
+        lineas += lineas_de_acciones(titulo, res[clave])
         if res["valor_perdido"][clave]:
             lineas.append(linea_de_valor_perdido(titulo, res["valor_perdido"][clave]))
     if res["actual"]:
@@ -1438,6 +1807,7 @@ def resumen(res):
               for clave, titulo in lados for t in res[clave]["aparte"]]
     if aparte:
         lineas.append("Aparte, fuera de los totales (en bruto): " + "; ".join(aparte) + ".")
+    lineas += linea_sin_madurar(res)
     de_ley = [c for c in res["oferta"]["componentes"] if c.get("no_confirmado")]
     if de_ley:
         lineas.append(f"Oferta, {NO_CONFIRMADO} (no los menciona; cuentan su mínimo de ley): "
@@ -1457,6 +1827,8 @@ def para_la_salida(lado):
         for c in TOTALES:
             if e[c] is not None:
                 e[c] = round(e[c], 2)
+        if e.get("acciones_neto_anual") is not None:
+            e["acciones_neto_anual"] = round(e["acciones_neto_anual"], 2)
         for f in e["componentes"]:
             for c in ("anual", "cuenta_anual", "exento_anual", "gravado_anual", "sbc_diario"):
                 f[c] = round(f[c], 2)
@@ -1519,7 +1891,7 @@ def main():
     if not en_mexico:
         for p, donde in ((actual, "PREF-PAQUETE"), (objetivo, "PREF-OBJETIVO"), (minimo, "PREF-MINIMO"),
                          (oferta, "oferta")):
-            c = next((c for c in (p or {}).get("componentes", []) if c["monto"] == LEY), None)
+            c = next((c for c in (p or {}).get("componentes", []) if c.get("monto") == LEY), None)
             if c:
                 error(f"{a.oferta if donde == 'oferta' else ruta_04}, {donde}: «{c['nombre']}» lleva \"monto\": "
                       "\"ley\", el mínimo de la ley mexicana, pero la zona horaria o la moneda de 04/PREF-UBICACION "
@@ -1597,9 +1969,14 @@ def main():
     if en_mexico:
         avisos += avisos_de_la_ley(oferta, "la oferta") + ([] if actual is None
                                                            else avisos_de_la_ley(actual, "el paquete actual"))
+    avisos += avisos_de_acciones(lado_oferta, "la oferta", not en_bruto) + (
+        [] if lado_actual is None else avisos_de_acciones(lado_actual, "el paquete actual", not en_bruto))
 
     decidir_actual = [] if lado_actual is None else pendientes(lado_actual, "Paquete actual", True)[1]
+    if actual is not None:
+        decidir_actual += preguntas_de_acciones(actual, "Paquete actual", True)[1]
     por_preguntar, decidir_oferta = pendientes(lado_oferta, "Oferta", False)
+    por_preguntar += preguntas_de_acciones(oferta, "Oferta", False)[0]
     if not oferta.get("sin_descuentos") and not any(c["tipo"] == "descuento" for c in oferta["componentes"]):
         por_preguntar.append({"texto": PREGUNTA_DESCUENTOS, "cambia_resultado": True})
     if no_confirmados:
