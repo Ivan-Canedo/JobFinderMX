@@ -153,3 +153,49 @@ _Avoid_: requisito clave, requisito principal
 **Encaje**:
 Qué tanto respalda el perfil del titular los núcleos de una vacante. Se calcula desde la categoría de cada núcleo y se muestra en estrellas; la cobertura de requisitos obligatorios se reporta aparte.
 _Avoid_: fit, puntaje, match
+
+## Ofertas
+
+**Oferta**:
+La compensación completa que una empresa le propone al titular durante el proceso, de palabra en una entrevista o en una carta de oferta al final. No es el sueldo publicado en una vacante: ese se compara en bruto contra 04/PREF-COMPENSACION.
+_Avoid_: propuesta, vacante, paquete ofrecido
+
+**Paquete actual**:
+La compensación completa que recibe hoy el titular, componente por componente. Solo hace falta cuando el titular quiere comparar una oferta, normalmente porque sus prestaciones superan las de ley.
+_Avoid_: sueldo actual, compensación actual
+
+**Paquete objetivo**:
+El paquete que el titular busca, declarado en 04/PREF-COMPENSACION: un sueldo base bruto más las prestaciones que quiere, aunque sean solo las de ley. Su sueldo base bruto es el que se compara con las vacantes; el paquete completo, con una oferta.
+_Avoid_: sueldo objetivo, meta, aumento objetivo
+
+**Componente**:
+Cada concepto de un paquete actual o de una oferta, como el sueldo base, los vales, el fondo de ahorro, un seguro o un bono, con su monto, su periodicidad y su tipo.
+_Avoid_: prestación (es solo una clase de componente), concepto
+
+**Descuento**:
+Un componente que el titular paga y que la empresa le descuenta, como la cuota sindical, su parte del comedor o del transporte. Siempre cuenta completo, aunque el titular no use lo que se le cobra.
+_Avoid_: deducción (es un término fiscal distinto), aportación del empleado al fondo de ahorro (es su dinero y le regresa)
+
+**Acciones**:
+Un componente que paga en acciones de la empresa o de su grupo: una asignación en monto o en número, un plan con maduración, opciones o un plan de compra con descuento. Solo las de una empresa en bolsa entran en los totales, y solo en el escenario de referencia.
+_Avoid_: equity, stock, RSU (es solo una clase de plan con maduración)
+
+**Plan con maduración**:
+Acciones asignadas que el titular va ganando según un calendario, si sigue en la empresa, a veces después de un periodo de espera. Las que aún no maduran se pierden al renunciar.
+_Avoid_: vesting, plan de retención
+
+**Escenario conservador**:
+El valor de un paquete actual o de una oferta con los componentes variables en 0.
+_Avoid_: escenario mínimo, peor caso
+
+**Escenario de referencia**:
+El valor de un paquete actual o de una oferta con los componentes variables en su monto típico.
+_Avoid_: escenario esperado, mejor caso
+
+**Valor perdido**:
+Lo que el titular deja de recibir porque una oferta no cumple la ley: las prestaciones de ley que no da, las aportaciones patronales a sus cuentas de retiro y vivienda y el servicio médico del IMSS. Pasa con la nómina mixta (una parte del pago fuera de nómina) y con los honorarios que en la práctica son un empleo. Se informa junto a los totales, sin restarse de ellos.
+_Avoid_: costo de oportunidad, pérdida, prestaciones faltantes
+
+**Base equivalente**:
+El sueldo base mensual bruto que tendría que tener una oferta, con sus demás componentes iguales, para que su total neto iguale al del paquete actual.
+_Avoid_: sueldo equivalente, contraoferta
