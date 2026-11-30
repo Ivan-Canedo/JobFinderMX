@@ -985,6 +985,165 @@ class SinPaqueteActual(CopiaFicticia):
         self.assertIn("«Bono anual garantizado» pendiente al año", desglose)
 
 
+def seguro(nombre=SGMM, suma=5000000, deducible=20000, coaseguro=10, cubre=("titular", "pareja"), cotizacion=None,
+           fuente="Dato sintético de prueba"):
+    s = {"nombre": nombre, "tipo": "seguro", "suma_asegurada": suma, "deducible": deducible, "coaseguro": coaseguro,
+         "cubre": list(cubre) if isinstance(cubre, tuple) else cubre, "moneda": "MXN", "fuente": fuente}
+    if cotizacion is not None:
+        s["cotizacion"] = cotizacion
+    return s
+
+
+def cotizacion(monto, fuente="Cotización sintética de una aseguradora ficticia [PREF-U02]"):
+    return {"monto_anual": monto, "fecha": "2026-11-20", "fuente": fuente}
+
+
+def linea_del_seguro(resumen, nombre=SGMM):
+    return next(l for l in resumen.splitlines() if l.startswith(f"«{nombre}»"))
+
+
+class Seguros(CopiaFicticia):
+    def test_en_los_dos_lados_pone_las_coberturas_lado_a_lado_sin_costo(self):
+        actual = un_actual(10000, seguro())
+        oferta = una_oferta(12000, seguro(suma=3000000, deducible=15000, coaseguro=20, cubre=("titular",)))
+        res, resumen = self.resultado(actual, oferta)
+        self.assertEqual(res["seguros"], [{
+            "nombre": SGMM,
+            "actual": {"suma_asegurada": 5000000, "deducible": 20000, "coaseguro": 10, "cubre": ["titular", "pareja"]},
+            "oferta": {"suma_asegurada": 3000000, "deducible": 15000, "coaseguro": 20, "cubre": ["titular"]}}])
+        # El seguro no suma ni resta: los netos son los del sueldo base
+        self.assertEqual(res["actual"]["conservador"]["neto_anual"], 106000)
+        self.assertEqual(res["oferta"]["conservador"]["neto_anual"], 125200)
+        self.assertEqual(res["oferta"]["conservador"]["costo_seguros_anual"], 0)
+        self.assertIn("no decide cuál es mejor", resumen)
+        linea = linea_del_seguro(resumen)
+        for parte in ("paquete actual: suma asegurada $5,000,000.00, deducible $20,000.00, coaseguro 10 %, cubre "
+                      "titular, pareja", "oferta: suma asegurada $3,000,000.00, deducible $15,000.00, coaseguro 20 %, "
+                      "cubre titular"):
+            self.assertIn(parte, linea)
+        self.assertNotIn("mejor", linea)
+
+    def test_solo_en_el_actual_su_ausencia_cuesta_la_cotizacion_en_la_oferta(self):
+        # Oferta: 12,000 al mes, neto 125,200, menos la cotización de 18,000 al año: 107,200. Base equivalente para
+        # el neto actual de 106,000: 9.6B + 10,000 - 18,000 = 106,000 → B = 11,875
+        actual = un_actual(10000, seguro(cotizacion=cotizacion(18000)))
+        oferta = {**una_oferta(12000), "no_incluye": [SGMM]}
+        res, resumen = self.resultado(actual, oferta)
+        o = res["oferta"]["conservador"]
+        self.assertEqual(o["costo_seguros_anual"], 18000)
+        self.assertEqual(o["neto_anual"], 107200)
+        self.assertEqual(res["oferta"]["referencia"]["neto_anual"], 107200)
+        self.assertEqual(res["actual"]["conservador"]["costo_seguros_anual"], 0)
+        self.assertEqual(res["base_equivalente"], 11875)
+        s = res["seguros"][0]
+        self.assertEqual((s["oferta"], s["sin_el_seguro"], s["costo_anual"]), (None, "oferta", 18000))
+        self.assertEqual(s["cotizacion"], cotizacion(18000))
+        self.assertEqual(res["por_preguntar"], [])
+        self.assertEqual(res["por_decidir"], [])
+        linea = linea_del_seguro(resumen)
+        self.assertIn("oferta: no lo incluye", linea)
+        self.assertIn("$18,000.00 al año", linea)
+        self.assertIn("2026-11-20", linea)
+        self.assertIn("costo de los seguros que no trae $18,000.00", resumen)
+
+    def test_solo_en_la_oferta_su_ausencia_cuesta_la_cotizacion_en_el_actual(self):
+        # Actual: 10,000 al mes = 120,000; ISR 10,000 + 0.2 x 20,000 = 14,000; neto 106,000, menos 6,000: 100,000
+        oferta = una_oferta(12000, seguro(cotizacion=cotizacion(6000, "Cotización sintética del titular")))
+        res, resumen = self.resultado(un_actual(10000), oferta)
+        self.assertEqual(res["actual"]["conservador"]["neto_anual"], 100000)
+        self.assertEqual(res["oferta"]["conservador"]["neto_anual"], 125200)
+        s = res["seguros"][0]
+        self.assertEqual((s["actual"], s["sin_el_seguro"], s["costo_anual"]), (None, "actual", 6000))
+        self.assertIn("paquete actual: no lo tiene", linea_del_seguro(resumen))
+
+    def test_sin_cotizacion_el_lado_que_no_lo_tiene_queda_pendiente(self):
+        actual = un_actual(10000, seguro())
+        res, resumen = self.resultado(actual, {**una_oferta(12000), "no_incluye": [SGMM]}, codigo=1)
+        self.assertIsNone(res["oferta"]["conservador"]["neto_anual"])
+        self.assertIsNone(res["oferta"]["referencia"]["neto_anual"])
+        self.assertIsNone(res["base_equivalente"])
+        self.assertEqual(res["actual"]["conservador"]["neto_anual"], 106000)
+        self.assertIsNone(res["seguros"][0]["costo_anual"])
+        self.assertEqual(res["por_decidir"], [{
+            "texto": f"«{SGMM}»: solo lo tiene el paquete actual; da una cotización privada de lo que te costaría por "
+                     "tu cuenta (monto anual, fecha y fuente)", "cambia_resultado": True}])
+        self.assertIn("sin cotización", linea_del_seguro(resumen))
+
+    def test_un_seguro_del_actual_que_la_oferta_no_menciona_se_pregunta_y_cuenta_como_ausente(self):
+        actual = un_actual(10000, seguro(cotizacion=cotizacion(18000)))
+        res, resumen = self.resultado(actual, una_oferta(12000), codigo=1)
+        self.assertEqual(res["oferta"]["conservador"]["neto_anual"], 107200)
+        self.assertEqual(res["seguros"][0]["en_la_oferta"], "sin_confirmar")
+        self.assertEqual(textos(res["por_preguntar"]), [f"¿La oferta incluye «{SGMM}»? (lo tiene el paquete actual)"])
+        self.assertIn("oferta: no lo menciona", linea_del_seguro(resumen))
+
+    def test_se_pregunta_una_vez_aunque_tambien_sea_indispensable_en_el_minimo(self):
+        actual = un_actual(10000, seguro(cotizacion=cotizacion(18000)))
+        minimo = paquete(0, {"nombre": SGMM, "tipo": "seguro", "fuente": "Declaración sintética [PREF-U03]"})
+        res, _ = self.resultado(actual, una_oferta(12000), codigo=1, minimo=minimo)
+        self.assertEqual(textos(res["por_preguntar"]), [f"¿La oferta incluye «{SGMM}»? (indispensable en el paquete "
+                                                        "mínimo)"])
+        self.assertIsNone(res["minimo"]["cumple"])
+
+    def test_los_campos_de_cobertura_que_faltan_quedan_por_preguntar_sin_cambiar_el_resultado(self):
+        actual = un_actual(10000, seguro(coaseguro="pendiente"))
+        oferta = una_oferta(12000, seguro(suma="pendiente", cubre="pendiente"))
+        res, resumen = self.resultado(actual, oferta)
+        self.assertEqual(res["por_preguntar"], [
+            {"texto": f"Oferta, «{SGMM}»: suma asegurada (cobertura)", "cambia_resultado": False},
+            {"texto": f"Oferta, «{SGMM}»: a quiénes cubre (cobertura)", "cambia_resultado": False}])
+        self.assertEqual(res["por_decidir"], [
+            {"texto": f"Paquete actual, «{SGMM}»: coaseguro (cobertura)", "cambia_resultado": False}])
+        self.assertEqual(res["oferta"]["conservador"]["neto_anual"], 125200)
+        linea = linea_del_seguro(resumen)
+        self.assertIn("coaseguro pendiente", linea)
+        self.assertIn("suma asegurada pendiente", linea)
+        self.assertIn("cubre pendiente", linea)
+
+    def test_sin_paquete_actual_solo_muestra_la_cobertura_de_la_oferta(self):
+        res, resumen = self.resultado({"sin_paquete_actual": True}, una_oferta(12000, seguro()))
+        self.assertEqual(res["seguros"], [{"nombre": SGMM, "actual": None, "oferta": {
+            "suma_asegurada": 5000000, "deducible": 20000, "coaseguro": 10, "cubre": ["titular", "pareja"]}}])
+        self.assertEqual(res["oferta"]["conservador"]["neto_anual"], 125200)
+        linea = linea_del_seguro(resumen)
+        self.assertIn("oferta: suma asegurada $5,000,000.00", linea)
+        self.assertNotIn("paquete actual", linea)
+
+    def test_un_seguro_del_minimo_solo_se_revisa_por_presencia(self):
+        minimo = paquete(10000, {"nombre": SGMM, "tipo": "seguro", "fuente": "Declaración sintética [PREF-U03]"})
+        res, _ = self.resultado(un_actual(10000, seguro()), una_oferta(12000, seguro()), minimo=minimo)
+        self.assertEqual(res["minimo"]["cumple"], True)
+        self.assertEqual(res["minimo"]["conservador"]["neto_anual"], 106000)
+        self.assertEqual(res["minimo"]["prestaciones"], [{"nombre": SGMM, "con_monto": False, "en_la_oferta": "trae"}])
+
+    def test_reglas_de_un_seguro(self):
+        casos = {
+            "sin suma asegurada": {k: v for k, v in seguro().items() if k != "suma_asegurada"},
+            "con monto": {**seguro(), "monto": 1000},
+            "con concepto": {**seguro(), "concepto": "prevision_social"},
+            "deducible en texto": seguro(deducible="veinte mil"),
+            "coaseguro de más de 100": seguro(coaseguro=120),
+            "cubre vacío": seguro(cubre=()),
+            "cubre a otro": seguro(cubre=("titular", "amigos")),
+            "cubre repetido": seguro(cubre=("titular", "titular")),
+            "cotización sin fecha": seguro(cotizacion={"monto_anual": 1000, "fuente": "Sintética"}),
+            "cotización con fecha mala": seguro(cotizacion={**cotizacion(1000), "fecha": "20/11/2026"}),
+            "cotización negativa": seguro(cotizacion=cotizacion(-1)),
+        }
+        for caso, s in casos.items():
+            with self.subTest(caso):
+                self.assertNoCalcula(self.correr(un_actual(10000), una_oferta(12000, s)), "oferta", SGMM)
+        with self.subTest("cotización del actual sin PREF-U"):
+            actual = un_actual(10000, seguro(cotizacion=cotizacion(1000, "Cotización sintética")))
+            self.assertNoCalcula(self.correr(actual, una_oferta(12000)), "PREF-PAQUETE", "PREF-U")
+        with self.subTest("el mismo seguro con otro tipo en la oferta"):
+            oferta = una_oferta(12000, de_tipo(SGMM, "especie", 1500, concepto="prevision_social"))
+            self.assertNoCalcula(self.correr(un_actual(10000, seguro()), oferta), SGMM, "mismo tipo")
+        with self.subTest("seguro del mínimo con cobertura"):
+            self.assertNoCalcula(self.correr(un_actual(10000), una_oferta(12000), minimo=paquete(10000, seguro())),
+                                 "PREF-MINIMO", SGMM)
+
+
 class ReglasDeLosPaquetes(CopiaFicticia):
     def test_reglas_del_objetivo_y_del_minimo(self):
         casos = {

@@ -180,6 +180,14 @@ _Avoid_: prestación (es solo una clase de componente), concepto
 Un componente que el titular paga y que la empresa le descuenta, como la cuota sindical, su parte del comedor o del transporte. Siempre cuenta completo, aunque el titular no use lo que se le cobra.
 _Avoid_: deducción (es un término fiscal distinto), aportación del empleado al fondo de ahorro (es su dinero y le regresa)
 
+**Seguro**:
+Un componente que se compara por su cobertura (suma asegurada, deducible, coaseguro y a quiénes cubre), no por un monto, y que la herramienta pone lado a lado sin decidir cuál es mejor.
+_Avoid_: prima (es lo que paga la empresa, y no se compara), póliza
+
+**Cotización privada**:
+Lo que le costaría al titular comprar por su cuenta un seguro que solo tiene un lado de la comparación, con fecha y fuente. Se resta del neto del lado que no tiene el seguro; sin ella, ese lado queda sin total.
+_Avoid_: valor del seguro, costo del seguro
+
 **Acciones**:
 Un componente que paga en acciones de la empresa o de su grupo: una asignación en monto o en número, un plan con maduración, opciones o un plan de compra con descuento. Solo las de una empresa en bolsa entran en los totales, y solo en el escenario de referencia.
 _Avoid_: equity, stock, RSU (es solo una clase de plan con maduración)

@@ -13,15 +13,22 @@ UMA, conceptos fiscales con sus topes, cuotas obreras del IMSS y prestaciones de
 al script, también con --copia. Las ofertas se comparan en neto, con el ISR anual y la cuota obrera del IMSS
 calculados; es la excepción a «Cómo comparar» de 04 (ADR 0015).
 
-Cada componente tiene un tipo (efectivo, especie, reembolso, variable, temporal, de ley o descuento) y suma al neto
-la parte de su monto que diga «cuánto cuenta» (0-100 %): por defecto todo, salvo un reembolso, que no tiene valor por
-defecto y queda por decidir. El ISR y el IMSS van sobre lo que paga la empresa: de un reembolso, la parte que se usa;
-de los demás, el monto completo. Un variable cuenta 0 en el escenario conservador y su monto típico en el de
-referencia; de un rango, el punto más bajo. Un temporal va aparte, fuera de los totales. Un componente de ley con monto
-"ley" vale el mínimo de la Ley Federal del Trabajo sobre el sueldo base: 15 días de aguinaldo, o el 25 % de los días de
-vacaciones de su antigüedad (la que declara el bloque de 04; en la oferta, el primer año). Una oferta que no menciona
-el aguinaldo o la prima vacacional los cuenta así, marcados «de ley, no confirmado». Un descuento cuenta siempre
-completo y se resta del neto, después del ISR.
+Cada componente tiene un tipo (efectivo, especie, reembolso, seguro, variable, temporal, de ley o descuento) y, salvo
+un seguro, suma al neto la parte de su monto que diga «cuánto cuenta» (0-100 %): por defecto todo, salvo un
+reembolso, que no tiene valor por defecto y queda por decidir. El ISR y el IMSS van sobre lo que paga la empresa: de
+un reembolso, la parte que se usa; de los demás, el monto completo. Un variable cuenta 0 en el escenario conservador
+y su monto típico en el de referencia; de un rango, el punto más bajo. Un temporal va aparte, fuera de los totales.
+Un componente de ley con monto "ley" vale el mínimo de la Ley Federal del Trabajo sobre el sueldo base: 15 días de
+aguinaldo, o el 25 % de los días de vacaciones de su antigüedad (la que declara el bloque de 04; en la oferta, el
+primer año). Una oferta que no menciona el aguinaldo o la prima vacacional los cuenta así, marcados «de ley, no
+confirmado». Un descuento cuenta siempre completo y se resta del neto, después del ISR.
+
+Un seguro no suma al neto ni entra en el ISR o el IMSS: se compara por su cobertura (suma asegurada, deducible,
+coaseguro y a quiénes cubre), con los dos lados uno junto al otro, emparejados por su nombre, sin decidir cuál es
+mejor. Un campo de cobertura "pendiente" queda en una de las listas sin cambiar el resultado. Si solo un lado tiene el
+seguro, el otro resta de su neto, después del ISR, lo que diga la cotización privada del seguro (monto anual, fecha y
+fuente); sin cotización, ese lado queda sin total. Un seguro del paquete actual que la oferta no menciona ni está en
+«no_incluye» cuenta como ausente y se pregunta. En un paquete objetivo o mínimo, un seguro solo se revisa por presencia.
 
 En cada escenario, el ingreso del año suma lo mensual (por 12) y lo anual. El concepto fiscal de cada componente, una
 clave de «conceptos» de la tabla fiscal, decide su parte exenta del ISR: nada, todo, hasta un número de UMA diarias
@@ -53,8 +60,9 @@ Si un bloque de 04 falta, está sin llenar o no cumple sus reglas, si --objetivo
 puede leer o no las cumple, o si falta la tabla fiscal o está mal formada, termina con código 2 sin calcular. Un monto
 «pendiente» no se toma como 0 ni se estima: el lado que lo tiene queda sin total, salvo un variable, que el escenario
 de referencia omite, y un temporal, que no entra en los totales. Lo que falta sale en dos listas: «por preguntar al
-reclutador» (lo de la oferta y si trae las prestaciones del objetivo y del mínimo) y «por decidir» (lo del paquete
-actual y cuánto cuenta un reembolso). Si alguna cambia el resultado, termina
+reclutador» (lo de la oferta y si trae las prestaciones del objetivo y del mínimo o los seguros del paquete actual) y
+«por decidir» (lo del paquete actual, cuánto cuenta un reembolso y la cotización de un seguro). Si alguna cambia el
+resultado, termina
 con código 1; si no, con 0. Si el año de la tabla fiscal no es el actual, calcula igual y lo avisa en la primera línea
 del resumen.
 
@@ -69,13 +77,20 @@ import os
 import re
 import sys
 
-VERSION = "1.3"
+VERSION = "1.4"
 TABLA_FISCAL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fiscal_mx.json")
-TIPOS = ("efectivo", "especie", "reembolso", "variable", "temporal", "de_ley", "descuento")
+TIPOS = ("efectivo", "especie", "reembolso", "seguro", "variable", "temporal", "de_ley", "descuento")
 # Cuánto cuenta cada tipo por defecto; None: sin valor por defecto. Los que no están no llevan el campo
 CUENTA_POR_DEFECTO = {"efectivo": 100, "especie": 100, "reembolso": None, "variable": 100, "de_ley": 100}
+# El costo de no tener un seguro que el otro lado tiene: no lo escribe nadie, lo agrega la herramienta con su
+# cotización y se resta del neto como un descuento
+COSTO_SEGURO = "costo_seguro"
 # Los tipos sin concepto fiscal, que no entran en el ISR ni en el IMSS
-SIN_CONCEPTO = {"temporal", "descuento"}
+SIN_CONCEPTO = {"temporal", "descuento", "seguro", COSTO_SEGURO}
+# Los campos de cobertura de un seguro, como se nombran en el resumen, y a quiénes puede cubrir
+COBERTURA = {"suma_asegurada": "suma asegurada", "deducible": "deducible", "coaseguro": "coaseguro",
+             "cubre": "a quiénes cubre"}
+QUIENES = ("titular", "pareja", "hijos", "padres")
 DE_LEY = {"aguinaldo": "Aguinaldo", "prima_vacacional": "Prima vacacional"}
 PERIODICIDADES = {"mensual": 12, "anual": 1}
 PAGO_UNICO = "unica"
@@ -136,8 +151,13 @@ def es_rango(x):
     return isinstance(x, list) and len(x) == 2 and all(map(es_monto, x)) and x[0] <= x[1]
 
 
-def campos_del_tipo(tipo):
-    """Los campos obligatorios y los opcionales de un componente de ese tipo."""
+def campos_del_tipo(tipo, clase):
+    """Los campos obligatorios y los opcionales de un componente de ese tipo. Un seguro no lleva monto ni
+    periodicidad: se compara por su cobertura; en un paquete objetivo o mínimo solo se revisa si la oferta lo trae."""
+    if tipo == "seguro":
+        if clase in DECLARADOS:
+            return {"nombre", "tipo", "fuente"}, set()
+        return {"nombre", "tipo", "moneda", "fuente", *COBERTURA}, {"cotizacion"}
     obligatorios = set(COMUNES)
     if tipo not in SIN_CONCEPTO:
         obligatorios.add("concepto")
@@ -163,13 +183,20 @@ def comprobar_componente(c, i, conceptos, mal, sin_llenar, clase):
         mal(f"«{nombre}»: un paquete objetivo o mínimo dice lo que el titular quiere recibir; no lleva descuentos.")
     if tipo == "descuento" and "cuenta" in c:
         mal(f"«{nombre}»: un descuento cuenta siempre completo, aunque no se use lo que se cobra; no lleva cuenta.")
-    obligatorios, opcionales = campos_del_tipo(tipo)
+    obligatorios, opcionales = campos_del_tipo(tipo, clase)
     extra = set(c) - obligatorios - opcionales
-    if extra:
+    if extra and tipo == "seguro" and declarado:
+        mal(f"«{nombre}»: en un paquete objetivo o mínimo, un seguro lleva solo nombre, tipo y fuente: la "
+            f"herramienta revisa si la oferta lo trae y no decide qué cobertura es mejor; tiene "
+            f"{', '.join(sorted(extra))}.")
+    elif extra:
         mal(f"«{nombre}» tiene campos que no lleva un componente {tipo}: {', '.join(sorted(extra))}.")
     faltan = sorted(obligatorios - set(c))
     if faltan:
         mal(f"«{nombre}» no tiene {', '.join(faltan)}; cada componente lleva todos los campos de su tipo.")
+    if tipo == "seguro":
+        comprobar_seguro(c, nombre, mal, sin_llenar, clase)
+        return
     if c["monto"] is None:
         mal(sin_llenar)
     concepto = c.get("concepto")
@@ -215,6 +242,50 @@ def comprobar_componente(c, i, conceptos, mal, sin_llenar, clase):
         if clase != "oferta" and not re.search(r"\bPREF-U\d{2,}\b", q["fuente"]):
             mal(f"«{nombre}»: la fuente de cuánto cuenta debe citar la declaración del titular, PREF-U## "
                 "(PREF-FUENTES).")
+
+
+def comprobar_seguro(c, nombre, mal, sin_llenar, clase):
+    """Un seguro del paquete actual o de la oferta: sus campos de cobertura y su cotización privada, si la tiene."""
+    if not es_texto(c["fuente"]):
+        mal(f"«{nombre}» no tiene fuente.")
+    if clase in DECLARADOS:
+        return
+    if None in (c["suma_asegurada"], c["deducible"], c["coaseguro"], c["cubre"]):
+        mal(sin_llenar)
+    for campo in ("suma_asegurada", "deducible"):
+        if not (es_monto(c[campo]) or c[campo] == PENDIENTE):
+            mal(f"«{nombre}»: {campo} debe ser un número en pesos, sin signos ni comas, o \"pendiente\"; dice "
+                f"{c[campo]!r}.")
+    q = c["coaseguro"]
+    if not ((es_monto(q) and q <= 100) or q == PENDIENTE):
+        mal(f"«{nombre}»: coaseguro es el porcentaje que paga el asegurado, de 0 a 100, o \"pendiente\"; dice {q!r}.")
+    cubre = c["cubre"]
+    if not (cubre == PENDIENTE or (isinstance(cubre, list) and cubre and all(x in QUIENES for x in cubre)
+                                   and len(set(cubre)) == len(cubre))):
+        mal(f"«{nombre}»: cubre es la lista de a quiénes cubre, sin repetir, de {', '.join(QUIENES)}, o "
+            f"\"pendiente\"; dice {cubre!r}.")
+    if c["moneda"] != "MXN":
+        mal(f"«{nombre}»: moneda debe ser \"MXN\"; dice {c['moneda']!r}.")
+    if "cotizacion" in c:
+        k = c["cotizacion"]
+        if not (isinstance(k, dict) and set(k) == {"monto_anual", "fecha", "fuente"} and es_monto(k["monto_anual"])
+                and es_fecha(k["fecha"]) and es_texto(k["fuente"])):
+            mal(f"«{nombre}»: cotizacion es lo que costaría el seguro por cuenta del titular: un objeto con "
+                "monto_anual (en pesos, desde 0), fecha (AAAA-MM-DD) y fuente.")
+        if clase == "actual" and not re.search(r"\bPREF-U\d{2,}\b", k["fuente"]):
+            mal(f"«{nombre}»: la fuente de la cotización debe citar la declaración del titular, PREF-U## "
+                "(PREF-FUENTES).")
+
+
+def es_fecha(x):
+    """Una fecha AAAA-MM-DD que existe."""
+    if not (isinstance(x, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", x)):
+        return False
+    try:
+        dt.date.fromisoformat(x)
+    except ValueError:
+        return False
+    return True
 
 
 def llega(tiene, meta):
@@ -426,7 +497,8 @@ def preparar(componentes, fiscal, antiguedad):
     pendiente)."""
     base = next(c["monto"] for c in componentes if c.get("base"))
     filas = []
-    for c in componentes:
+    # Un seguro se compara por su cobertura (comparar_seguros), fuera del neto
+    for c in (c for c in componentes if c["tipo"] != "seguro"):
         m, faltan = c["monto"], []
         if m == PENDIENTE:
             m, faltan = None, ["monto"]
@@ -447,6 +519,7 @@ def preparar(componentes, fiscal, antiguedad):
                       "periodo": valor, "pagado": valor if c["tipo"] == "reembolso" or valor is None else m,
                       "faltan": faltan,
                       **({"duracion": c["duracion"]} if "duracion" in c else {}),
+                      **({"seguro": c["seguro"]} if "seguro" in c else {}),
                       **({"no_confirmado": True} if c.get("no_confirmado") else {})})
     return filas
 
@@ -463,7 +536,8 @@ def isr_de_tarifa(gravado, tramos):
 
 
 TOTALES = ("bruto_anual", "exento_anual", "gravado_anual", "isr_tarifa", "subsidio_anual", "isr_anual", "sbc_diario",
-           "imss_obrero_anual", "descuentos_anual", "no_cuenta_anual", "neto_anual", "neto_mensual")
+           "imss_obrero_anual", "descuentos_anual", "costo_seguros_anual", "no_cuenta_anual", "neto_anual",
+           "neto_mensual")
 
 
 def por_concepto(filas, repartir):
@@ -561,14 +635,18 @@ def escenario(filas, cual, fiscal):
     subsidio = meses * fiscal["uma"]["mensual"] * fiscal["subsidio_empleo"]["porcentaje_uma_mensual"] / 100
     tarifa = isr_de_tarifa(gravado, fiscal["isr_anual"]["tramos"])
     isr = max(0.0, tarifa - subsidio)
-    descuentos = sum(f["periodo"] * PERIODICIDADES[f["periodicidad"]] for f in filas if f["tipo"] == "descuento")
+    def restar(tipo):
+        return sum(f["periodo"] * PERIODICIDADES[f["periodicidad"]] for f in filas if f["tipo"] == tipo)
+
+    descuentos, seguros = restar("descuento"), restar(COSTO_SEGURO)
     no_cuenta = bruto - sum(f["cuenta_anual"] for f in calculo)
-    neto = bruto - isr - cuota_imss - descuentos - no_cuenta
+    neto = bruto - isr - cuota_imss - descuentos - seguros - no_cuenta
     for f in calculo:
         del f["periodo"]
     return {"bruto_anual": bruto, "exento_anual": bruto - gravado, "gravado_anual": gravado, "isr_tarifa": tarifa,
             "meses_con_subsidio": meses, "subsidio_anual": subsidio, "isr_anual": isr, "sbc_diario": sbc,
-            "imss_obrero_anual": cuota_imss, "descuentos_anual": descuentos, "no_cuenta_anual": no_cuenta,
+            "imss_obrero_anual": cuota_imss, "descuentos_anual": descuentos, "costo_seguros_anual": seguros,
+            "no_cuenta_anual": no_cuenta,
             "neto_anual": neto,
             "neto_mensual": neto / 12, "componentes": calculo, "omite": omite}
 
@@ -644,7 +722,7 @@ def pendientes(lado, titulo, del_titular):
     actual, el objetivo o el mínimo) lo decide o lo averigua él, así que su lista por preguntar queda vacía; lo de la
     oferta lo pregunta al reclutador, salvo cuánto cuenta un reembolso."""
     preguntar, decidir = [], []
-    for f in lado["filas"]:
+    for f in (f for f in lado["filas"] if f["tipo"] != COSTO_SEGURO):
         for falta in f["faltan"]:
             if falta == "base":
                 continue
@@ -691,7 +769,7 @@ def presencia(declarado, oferta):
     "sin_confirmar"."""
     trae = {clave_de(c["nombre"]) for c in oferta["componentes"]}
     no = {clave_de(n) for n in oferta.get("no_incluye", [])}
-    return [{"nombre": c["nombre"], "con_monto": c["monto"] != CUALQUIERA,
+    return [{"nombre": c["nombre"], "con_monto": c["tipo"] != "seguro" and c["monto"] != CUALQUIERA,
              "en_la_oferta": "trae" if clave_de(c["nombre"]) in trae
              else "no_incluye" if clave_de(c["nombre"]) in no else "sin_confirmar"}
             for c in declarado["componentes"] if not c.get("base") and c["tipo"] != "de_ley"]
@@ -702,7 +780,8 @@ def lado_declarado(declarado, oferta, fiscal):
     revisan por presencia; lo de ley que no menciona cuenta en su mínimo; las vacaciones son las del primer año,
     porque es un empleo nuevo."""
     prestaciones = presencia(declarado, oferta)
-    con_monto = {"componentes": [c for c in declarado["componentes"] if c["monto"] != CUALQUIERA]}
+    con_monto = {"componentes": [c for c in declarado["componentes"]
+                                 if c["tipo"] != "seguro" and c["monto"] != CUALQUIERA]}
     completar_de_ley(con_monto, es_oferta=False)
     lado = calcular(con_monto["componentes"], fiscal, 1)
     lado["prestaciones"] = prestaciones
@@ -748,16 +827,66 @@ def contra_el_minimo(minimo, oferta, lado_oferta, fiscal):
     return {**lado, "cumple_neto": cumple_neto, "cumple": cumple, "faltan": faltan}
 
 
-def preguntas_de_presencia(minimo, objetivo):
-    """Lo que hay que preguntarle al reclutador de las prestaciones del mínimo y del objetivo que la oferta no
-    menciona, una vez por nombre, primero las del mínimo."""
+def preguntas_de_presencia(minimo, objetivo, seguros):
+    """Lo que hay que preguntarle al reclutador de las prestaciones del mínimo y del objetivo y de los seguros del
+    paquete actual que la oferta no menciona, una vez por nombre, en ese orden."""
     vistas, preguntas = set(), []
-    for lado, donde in ((minimo, "indispensable en el paquete mínimo"), (objetivo, "en el paquete objetivo")):
+    for lado, donde in ((minimo, "indispensable en el paquete mínimo"), (objetivo, "en el paquete objetivo"),
+                        ({"prestaciones": seguros}, "lo tiene el paquete actual")):
         for x in (lado or {}).get("prestaciones", []):
-            if x["en_la_oferta"] == "sin_confirmar" and clave_de(x["nombre"]) not in vistas:
+            if x.get("en_la_oferta") == "sin_confirmar" and clave_de(x["nombre"]) not in vistas:
                 vistas.add(clave_de(x["nombre"]))
                 preguntas.append({"texto": f"¿La oferta incluye «{x['nombre']}»? ({donde})", "cambia_resultado": True})
     return preguntas
+
+
+def cobertura(s):
+    """Los campos de cobertura de un seguro, o None si ese lado no lo tiene."""
+    return None if s is None else {k: s[k] for k in COBERTURA}
+
+
+def comparar_seguros(actual, oferta):
+    """Los seguros del paquete actual y de la oferta, emparejados por su nombre, con sus coberturas lado a lado y sin
+    decidir cuál es mejor. Un seguro que solo tiene un lado cuesta, en el otro, lo que diga su cotización privada: lo
+    agrega a los componentes de ese lado como un costo que se resta del neto, después del ISR, o como "pendiente" si
+    no hay cotización. Un seguro del actual que la oferta no menciona ni está en «no_incluye» cuenta como ausente y
+    queda por confirmar. Sin paquete actual (None), solo la cobertura de la oferta. Da (seguros, por preguntar, por
+    decidir)."""
+    def de(p):
+        return {clave_de(c["nombre"]): c for c in p["componentes"] if c["tipo"] == "seguro"} if p else {}
+
+    a, o = de(actual), de(oferta)
+    for p, otro, donde in ((actual, o, "la oferta"), (oferta, a, "el paquete actual")):
+        for c in (p or {"componentes": []})["componentes"]:
+            if c["tipo"] != "seguro" and clave_de(c["nombre"]) in otro:
+                error(f"«{c['nombre']}» es un seguro en {donde} y un componente {c['tipo']} en el otro lado; el mismo "
+                      "componente lleva el mismo tipo en los dos para que la herramienta los empareje.")
+    no = {clave_de(n) for n in oferta.get("no_incluye", [])}
+    seguros, preguntar, decidir = [], [], []
+    for k in [*a, *(k for k in o if k not in a)]:
+        sa, so = a.get(k), o.get(k)
+        nombre = (sa or so)["nombre"]
+        fila = {"nombre": nombre, "actual": cobertura(sa), "oferta": cobertura(so)}
+        for s, titulo, lista in ((sa, "Paquete actual", decidir), (so, "Oferta", preguntar)):
+            lista += [{"texto": f"{titulo}, «{nombre}»: {que} (cobertura)", "cambia_resultado": False}
+                      for campo, que in COBERTURA.items() if s and s[campo] == PENDIENTE]
+        if actual is not None and not (sa and so):
+            sin, tiene = ("oferta", sa) if sa else ("actual", so)
+            cot = tiene.get("cotizacion")
+            if sa:
+                fila["en_la_oferta"] = "no_incluye" if k in no else "sin_confirmar"
+            fila.update({"sin_el_seguro": sin, "cotizacion": cot, "costo_anual": cot and cot["monto_anual"]})
+            if cot is None:
+                decidir.append({"texto": f"«{nombre}»: solo lo tiene {'el paquete actual' if sa else 'la oferta'}; da "
+                                "una cotización privada de lo que te costaría por tu cuenta (monto anual, fecha y "
+                                "fuente)", "cambia_resultado": True})
+            (actual if sin == "actual" else oferta)["componentes"].append({
+                "nombre": f"Sin «{nombre}»", "tipo": COSTO_SEGURO, "seguro": nombre, "periodicidad": "anual",
+                "monto": PENDIENTE if cot is None else cot["monto_anual"], "moneda": "MXN",
+                "fuente": ("Sin cotización privada" if cot is None
+                           else f"Cotización del {cot['fecha']}: {cot['fuente']}")})
+        seguros.append(fila)
+    return seguros, preguntar, decidir
 
 
 def avisos_sin_monto(objetivo, minimo):
@@ -782,6 +911,8 @@ def linea_de_escenario(titulo, nombre, e):
         linea += (f" (bruto anual {pesos(e['bruto_anual'])}, exento {pesos(e['exento_anual'])}, ISR anual "
                   f"{pesos(e['isr_anual'])}, IMSS anual {pesos(e['imss_obrero_anual'])}"
                   + (f", descuentos {pesos(e['descuentos_anual'])}" if e["descuentos_anual"] else "")
+                  + (f", costo de los seguros que no trae {pesos(e['costo_seguros_anual'])}"
+                     if e["costo_seguros_anual"] else "")
                   + (f", sin contar por cuánto cuenta {pesos(e['no_cuenta_anual'])}" if e["no_cuenta_anual"]
                      else "") + ")")
     if e["omite"]:
@@ -829,6 +960,41 @@ def lineas_de_paquetes(res):
     return lineas
 
 
+def lineas_de_seguros(res):
+    """Una línea por seguro, con las coberturas de cada lado una junto a la otra, y, si solo un lado lo tiene, lo que
+    cuesta su ausencia en el otro."""
+    if not res["seguros"]:
+        return []
+    lineas = ["Seguros, coberturas lado a lado (la herramienta no decide cuál es mejor):"]
+    ausente = {"actual": "no lo tiene", "no_incluye": "no lo incluye", "sin_confirmar": "no lo menciona"}
+    for s in res["seguros"]:
+        partes = []
+        for lado, titulo in (("actual", "paquete actual"), ("oferta", "oferta")):
+            c = s[lado]
+            if c is not None:
+                partes.append(f"{titulo}: suma asegurada {o_pendiente(c['suma_asegurada'], pesos)}, deducible "
+                              f"{o_pendiente(c['deducible'], pesos)}, coaseguro "
+                              f"{o_pendiente(c['coaseguro'], lambda x: f'{x:g} %')}, cubre "
+                              f"{o_pendiente(c['cubre'], ', '.join)}")
+            elif res["actual"] is not None:
+                partes.append(f"{titulo}: " + ausente[s.get("en_la_oferta", "actual")])
+        linea = f"«{s['nombre']}»: " + " · ".join(partes)
+        if "sin_el_seguro" in s:
+            quien = "del paquete actual" if s["sin_el_seguro"] == "actual" else "de la oferta"
+            cot = s["cotizacion"]
+            linea += (f"; sin cotización privada de lo que costaría por tu cuenta, el neto {quien} queda pendiente"
+                      if cot is None else f"; sin él, se restan del neto {quien} {pesos(cot['monto_anual'])} al año, "
+                      f"lo que costaría por tu cuenta según la cotización privada del {cot['fecha']} "
+                      f"({cot['fuente']})")
+        lineas.append(linea + ".")
+    return lineas
+
+
+def o_pendiente(x, como):
+    """Un campo de cobertura como lo muestra el resumen: «pendiente», o su valor escrito con como."""
+    return PENDIENTE if x == PENDIENTE else como(x)
+
+
 def resumen(res):
     """El resumen en texto: primero los avisos, después los totales de cada lado en cada escenario, la diferencia, la
     base equivalente, el paquete objetivo y el mínimo, lo que va aparte, lo de ley no confirmado y las dos listas de
@@ -868,6 +1034,7 @@ def resumen(res):
                 f"«{c['nombre']}» {pesos(c['monto_usado'])} {PERIODOS[c['periodicidad']]}"
                 for c in res["oferta"]["componentes"]) + ".")
     lineas += lineas_de_paquetes(res)
+    lineas += lineas_de_seguros(res)
     aparte = [f"{titulo}, «{t['nombre']}»: {pesos(t['monto'])} {PERIODOS[t['periodicidad']]}, duración: {t['duracion']}"
               for clave, titulo in lados for t in res[clave]["aparte"]]
     if aparte:
@@ -947,6 +1114,8 @@ def main():
     minimo = leer_bloque(ruta_04, md, "minimo", fiscal["conceptos"])
     oferta = leer_oferta(a.oferta, fiscal["conceptos"])
     no_confirmados = completar_de_ley(oferta)
+    # Antes de calcular: agrega a cada lado el costo de los seguros que solo tiene el otro
+    seguros, preguntar_seguros, decidir_seguros = comparar_seguros(actual, oferta)
 
     avisos = []
     año = dt.date.today().year
@@ -982,9 +1151,9 @@ def main():
         por_preguntar.append({"texto": PREGUNTA_DESCUENTOS, "cambia_resultado": True})
     if no_confirmados:
         por_preguntar.append({"texto": pregunta_de_ley(no_confirmados), "cambia_resultado": True})
-    por_preguntar += preguntas_de_presencia(lado_minimo, lado_objetivo)
+    por_preguntar += preguntas_de_presencia(lado_minimo, lado_objetivo, seguros) + preguntar_seguros
     # Lo que le falta al objetivo o al mínimo lo decide el titular, como lo de su paquete actual
-    por_decidir = decidir_actual + decidir_oferta + [
+    por_decidir = decidir_actual + decidir_oferta + decidir_seguros + [
         p for lado, titulo in ((lado_objetivo, "Paquete objetivo"), (lado_minimo, "Paquete mínimo")) if "filas" in lado
         for p in pendientes(lado, titulo, True)[1]]
     res = {"script": f"herramientas/comparar_oferta.py v{VERSION}",
@@ -997,7 +1166,8 @@ def main():
            "oferta": para_la_salida(lado_oferta), "base_equivalente": base,
            "base_para_objetivo": lado_objetivo["base_para_objetivo"],
            "objetivo": para_la_salida(lado_objetivo) if "filas" in lado_objetivo else lado_objetivo,
-           "minimo": para_la_salida(lado_minimo), "por_preguntar": por_preguntar, "por_decidir": por_decidir}
+           "minimo": para_la_salida(lado_minimo), "seguros": seguros, "por_preguntar": por_preguntar,
+           "por_decidir": por_decidir}
     if a.salida:
         try:
             with open(a.salida, "w", encoding="utf-8") as f:

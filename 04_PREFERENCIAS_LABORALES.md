@@ -1,6 +1,6 @@
 # 04 — Preferencias laborales
 
-**Versión:** 1.7 — 2026-11-29 — Compensación (PREF-COMPENSACION): el objetivo y el mínimo pasan a ser los paquetes objetivo (PREF-OBJETIVO) y mínimo (PREF-MINIMO), con bloques como el del paquete actual; su sueldo base bruto mensual se compara con las vacantes. El paquete actual puede declarar que el titular no tiene empleo.
+**Versión:** 1.8 — 2026-11-30 — Paquete actual (PREF-PAQUETE): tipo de componente `seguro`, que se compara por su cobertura (suma asegurada, deducible, coaseguro y a quiénes cubre) y, si solo un lado lo tiene, con una cotización privada.
 **Estado:** plantilla sin llenar. Lo llena el paso 4 de `/configurar` (Preferencias) con las respuestas del titular; el bloque de PREF-UBICACION no trae valores.
 
 ## PREF-USO — Interpretación
@@ -293,6 +293,7 @@ El paquete por debajo del cual el titular no acepta. Cada prestación que lleve 
 - **Lo que el titular declara:** los montos son los que dice el titular, así que ninguno va `"pendiente"`. Una prestación que quiere sin decir cuánto («quiero vales») lleva `"monto": "cualquiera"`: la calculadora solo revisa si la oferta la trae y avisa que no suma al neto del paquete. El sueldo base y los componentes de ley siempre llevan su cifra o `"ley"`.
 - **Lo de ley:** el aguinaldo y la prima vacacional pueden faltar; la calculadora los cuenta en su mínimo de ley, con las vacaciones del primer año, porque es un empleo nuevo. Si el titular quiere más, van con su cifra.
 - **Sin descuentos ni antigüedad:** no llevan descuentos ni `"antiguedad_años"`.
+- **Seguros:** un seguro lleva solo `nombre`, `tipo` y `fuente`: la calculadora revisa si la oferta lo trae, pero no compara su cobertura con la que quiere el titular ni decide cuál es mejor.
 - **Nombres:** una prestación lleva el nombre con que se buscará en la oferta, como «Vales de despensa» o «Seguro de gastos médicos mayores».
 
 ### PREF-PAQUETE — Paquete actual
@@ -322,7 +323,7 @@ La compensación completa que recibe hoy el titular, componente por componente. 
 | --- | --- |
 | `nombre` | Cómo lo llama el titular o su recibo de nómina, como «Sueldo base» o «Bono anual garantizado». No se repite en el paquete. El mismo componente lleva el mismo nombre en todos los paquetes y en la oferta: la calculadora los empareja por su nombre, sin distinguir mayúsculas |
 | `base` | `true` solo en el sueldo base, que es un efectivo mensual; los demás componentes no llevan el campo. La base equivalente mueve solo este componente de la oferta (08/EVAL-OFERTA) |
-| `tipo` | Uno de la tabla de tipos de abajo |
+| `tipo` | Uno de la tabla de tipos de abajo. Un `seguro` no lleva `concepto`, `periodicidad`, `monto` ni `cuenta`, sino sus campos de cobertura (ver «Seguros», abajo) |
 | `concepto` | Su concepto fiscal, de la lista de abajo, como lo llame el recibo de nómina o la oferta. Decide qué parte paga ISR y qué parte cuenta para la cuota del IMSS; ni el titular ni el agente escriben la parte exenta. Un temporal y un descuento no lo llevan |
 | `periodicidad` | `"mensual"` o `"anual"`; un temporal puede ser también `"unica"`, un solo pago, y uno de ley es siempre `"anual"` |
 | `monto` | Lo que se paga en cada periodo, en bruto, en cifras con punto decimal, sin comas ni signos. `"pendiente"` si el titular todavía no lo sabe en bruto: un sueldo que solo conoce en neto queda pendiente hasta tener su recibo de nómina. Un variable lleva su monto típico, y uno de ley puede llevar `"ley"` (ver la tabla de tipos). En el paquete objetivo y el mínimo, `"cualquiera"` en lugar de `"pendiente"` (PREF-COMPENSACION) |
@@ -338,10 +339,41 @@ La compensación completa que recibe hoy el titular, componente por componente. 
 | `efectivo` | Dinero que se paga siempre, sin depender de metas ni resultados. Uno anual es garantizado, como un bono fijo que se paga cada año | 100 % |
 | `especie` | Un bien o servicio que paga la empresa, como el comedor o un automóvil, por lo que costaría comprarlo | 100 % |
 | `reembolso` | Lo que la empresa paga solo si el titular gasta, como colegiaturas o gastos médicos | Sin valor por defecto: hasta que el titular diga cuánto usaría, queda por decidir |
+| `seguro` | Un seguro que paga la empresa, como el de gastos médicos mayores o el de vida. Se compara por su cobertura, no por un monto, y no entra en el ISR ni en la cuota del IMSS | No aplica: si solo un lado lo tiene, el otro resta lo que diga su cotización privada |
 | `variable` | Un pago que depende de metas o resultados, como un bono de desempeño, comisiones o la PTU, que es siempre variable. Su monto es el típico: el promedio que cobró los últimos años, con su fuente, en una sola cifra. Sin él, va `"pendiente"` | 100 % del monto típico |
 | `temporal` | Un pago que no se repite cada año, como un bono de firma o de retención. Va aparte, fuera de los totales, con su monto y su duración | No aplica |
 | `de_ley` | El aguinaldo o la prima vacacional (su `concepto`). Con `"monto": "ley"`, la calculadora usa el mínimo de ley sobre el sueldo base: 15 días de aguinaldo, o el 25 % de los días de vacaciones que da la antigüedad (`antiguedad_años`). Si es mayor, lleva la cifra | 100 % |
 | `descuento` | Lo que la empresa le cobra al titular, como la cuota sindical o su parte del comedor o del transporte. Se resta del neto, después del ISR. La aportación del titular al fondo de ahorro no es un descuento: es su dinero y le regresa | Siempre 100 %, aunque no use lo que se le cobra; no se cambia |
+
+**Seguros:** cada seguro lleva, en lugar de `concepto`, `periodicidad`, `monto` y `cuenta`, estos campos fijos, para poner los dos lados uno junto al otro. La calculadora los muestra lado a lado y no decide cuál es mejor. Un campo que el titular no sabe va `"pendiente"`: queda en la lista de pendientes, sin cambiar las cifras.
+
+| Campo | Qué lleva |
+| --- | --- |
+| `suma_asegurada` | Lo más que paga el seguro, en pesos |
+| `deducible` | Lo que paga el asegurado antes de que el seguro pague, en pesos. Un seguro sin deducible, como uno de vida, lleva `0` |
+| `coaseguro` | El porcentaje de cada gasto que paga el asegurado, de 0 a 100. Uno sin coaseguro lleva `0` |
+| `cubre` | A quiénes cubre: una lista, sin repetir, de `"titular"`, `"pareja"`, `"hijos"` y `"padres"` |
+| `cotizacion` | Opcional: lo que le costaría al titular comprar este seguro por su cuenta, con `monto_anual` (en pesos), `fecha` (AAAA-MM-DD) y `fuente`, que aquí cita la declaración del titular (`PREF-U##`); en una oferta, de dónde salió. Se usa solo cuando la oferta no trae el seguro: ese costo se resta del neto de la oferta. Sin cotización, la oferta queda sin total |
+
+Por ejemplo, con montos ficticios:
+
+```json
+{
+  "nombre": "Seguro de gastos médicos mayores",
+  "tipo": "seguro",
+  "suma_asegurada": 5000000,
+  "deducible": 20000,
+  "coaseguro": 10,
+  "cubre": ["titular", "pareja", "hijos"],
+  "moneda": "MXN",
+  "fuente": "PREF-U07, póliza de la empresa",
+  "cotizacion": {
+    "monto_anual": 18000,
+    "fecha": "2026-11-20",
+    "fuente": "PREF-U07, cotización de una aseguradora"
+  }
+}
+```
 
 **Conceptos fiscales:** la lista es cerrada; un concepto que no está aquí detiene la calculadora. Los topes se miden en UMA (Unidad de Medida y Actualización, el valor oficial que usan las leyes para fijar montos) y, con sus fuentes, están en `herramientas/fiscal_mx.json`. La cuota obrera del IMSS es la parte de las cuotas del Seguro Social que se descuenta al trabajador; se calcula sobre el salario base de cotización, que es el sueldo diario más la parte diaria de las prestaciones que la ley suma.
 
