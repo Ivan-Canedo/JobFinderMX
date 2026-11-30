@@ -1,6 +1,6 @@
 {
  "año": 2026,
- "fuente": "Diario Oficial de la Federación (DOF): tarifa anual del ISR del Anexo 8 de la RMF 2026, decreto del subsidio para el empleo y valor de la UMA publicado por el INEGI",
+ "fuente": "Diario Oficial de la Federación (DOF): tarifa anual del ISR del Anexo 8 de la RMF 2026, decreto del subsidio para el empleo, valor de la UMA publicado por el INEGI, exenciones de la Ley del ISR y salario base de cotización y cuotas obreras de la Ley del Seguro Social",
  "uma": {
   "fuente": "INEGI, comunicado de prensa 1/26, Unidad de Medida y Actualización (UMA), 8 de enero de 2026; valores vigentes desde el 1 de febrero de 2026",
   "url": "https://www.inegi.org.mx/contenidos/saladeprensa/boletines/2026/uma/uma2026.pdf",
@@ -26,10 +26,113 @@
   ]
  },
  "subsidio_empleo": {
-  "fuente": "Decreto que otorga el subsidio para el empleo, DOF 01-05-2024 (artículo Tercero: el ISR anual se disminuye con la suma de los subsidios mensuales, sin entregar el excedente), modificado por el decreto del DOF 31-12-2025 (artículo Segundo: 15.02 % de la UMA mensual, para ingresos de hasta $11,492.66 al mes)",
+  "fuente": "Decreto que otorga el subsidio para el empleo, DOF 01-05-2024 (artículo Tercero: el ISR anual se disminuye con la suma de los subsidios mensuales, sin entregar el excedente), modificado por el decreto del DOF 31-12-2025 (artículo Segundo: 15.02 % de la UMA mensual, para ingresos de hasta $11,492.66 al mes; el artículo Segundo mide el límite con los ingresos mensuales que sirven de base para calcular el ISR, es decir, los gravados)",
   "url": "https://dof.gob.mx/nota_detalle.php?codigo=5777649&fecha=31/12/2025",
   "porcentaje_uma_mensual": 15.02,
   "limite_ingreso_mensual": 11492.66,
   "nota": "En enero de 2026 el porcentaje es 15.59 % sobre la UMA de 2025 (transitorio segundo del decreto de 2025); la calculadora usa el porcentaje general y la UMA vigente en los doce meses."
+ },
+ "conceptos": {
+  "sueldo": {
+   "exento_isr": "nada",
+   "tope_prevision_social": false,
+   "sbc": "integra",
+   "fuente": "LISR (texto vigente, última reforma DOF 01-04-2024), art. 94: ingreso gravado; LSS (texto vigente, última reforma DOF 15-01-2026), art. 27, primer párrafo: integra el salario base de cotización"
+  },
+  "aguinaldo": {
+   "exento_isr": {
+    "uma_diarias": 30
+   },
+   "tope_prevision_social": false,
+   "sbc": "integra",
+   "fuente": "LISR (texto vigente, última reforma DOF 01-04-2024), art. 93, fr. XIV: gratificaciones exentas hasta 30 días de salario mínimo al año; LSS (texto vigente, última reforma DOF 15-01-2026), art. 27, primer párrafo: las gratificaciones integran; los salarios mínimos que nombra la ley son UMA (transitorio Tercero del decreto de desindexación del salario mínimo, DOF 27-01-2016)"
+  },
+  "prima_vacacional": {
+   "exento_isr": {
+    "uma_diarias": 15
+   },
+   "tope_prevision_social": false,
+   "sbc": "integra",
+   "fuente": "LISR (texto vigente, última reforma DOF 01-04-2024), art. 93, fr. XIV: primas vacacionales exentas hasta 15 días de salario mínimo al año; LSS (texto vigente, última reforma DOF 15-01-2026), art. 27, primer párrafo: las primas integran; los salarios mínimos que nombra la ley son UMA (transitorio Tercero del decreto de desindexación del salario mínimo, DOF 27-01-2016)"
+  },
+  "ptu": {
+   "exento_isr": {
+    "uma_diarias": 15
+   },
+   "tope_prevision_social": false,
+   "sbc": "no_integra",
+   "fuente": "LISR (texto vigente, última reforma DOF 01-04-2024), art. 93, fr. XIV: participación en las utilidades exenta hasta 15 días de salario mínimo; LSS (texto vigente, última reforma DOF 15-01-2026), art. 27, fr. IV: no integra; los salarios mínimos que nombra la ley son UMA (transitorio Tercero del decreto de desindexación del salario mínimo, DOF 27-01-2016)"
+  },
+  "vales_despensa": {
+   "exento_isr": "todo",
+   "tope_prevision_social": true,
+   "sbc": {
+    "porcentaje_uma_diaria": 40
+   },
+   "fuente": "LISR (texto vigente, última reforma DOF 01-04-2024), art. 93, fr. VIII y penúltimo párrafo: previsión social exenta, con el tope general; art. 27, fr. XI: la empresa los deduce solo en monedero electrónico; LSS (texto vigente, última reforma DOF 15-01-2026), art. 27, fr. VI y último párrafo: no integran hasta el 40 % del salario mínimo diario, y el excedente sí; los salarios mínimos que nombra la ley son UMA (transitorio Tercero del decreto de desindexación del salario mínimo, DOF 27-01-2016)"
+  },
+  "fondo_ahorro": {
+   "exento_isr": {
+    "porcentaje_del_sueldo": 13,
+    "uma_anuales": 1.3
+   },
+   "tope_prevision_social": false,
+   "sbc": "no_integra",
+   "fuente": "LISR (texto vigente, última reforma DOF 01-04-2024), art. 93, fr. XI y último párrafo: exento si cumple el art. 27, fr. XI (aportación de la empresa igual a la del trabajador, hasta el 13 % de su salario y 1.3 salarios mínimos al año), fuera del tope general; el excedente se toma como gravado; LSS (texto vigente, última reforma DOF 15-01-2026), art. 27, fr. II: no integra si se forma con depósitos iguales del trabajador y de la empresa y se retira a lo más dos veces al año; los salarios mínimos que nombra la ley son UMA (transitorio Tercero del decreto de desindexación del salario mínimo, DOF 27-01-2016)"
+  },
+  "prevision_social": {
+   "exento_isr": "todo",
+   "tope_prevision_social": true,
+   "sbc": "integra",
+   "fuente": "LISR (texto vigente, última reforma DOF 01-04-2024), art. 93, fr. VIII y penúltimo párrafo: previsión social exenta (becas, guarderías, actividades culturales y deportivas y otras análogas), con el tope general; LSS (texto vigente, última reforma DOF 15-01-2026), art. 27: integra, porque no está entre sus exclusiones"
+  },
+  "reembolso_medico": {
+   "exento_isr": "todo",
+   "tope_prevision_social": false,
+   "sbc": "integra",
+   "fuente": "LISR (texto vigente, última reforma DOF 01-04-2024), art. 93, fr. VIII y último párrafo: reembolsos de gastos médicos, dentales, hospitalarios y de funeral exentos, fuera del tope general; LSS (texto vigente, última reforma DOF 15-01-2026), art. 27: integra, porque no está entre sus exclusiones"
+  }
+ },
+ "tope_prevision_social": {
+  "fuente": "LISR (texto vigente, última reforma DOF 01-04-2024), art. 93, penúltimo párrafo: si los ingresos por salarios más la previsión social exenta pasan de 7 salarios mínimos al año, solo queda exenta un salario mínimo al año, sin que la suma quede bajo los 7; los salarios mínimos que nombra la ley son UMA (transitorio Tercero del decreto de desindexación del salario mínimo, DOF 27-01-2016)",
+  "url": "https://www.diputados.gob.mx/LeyesBiblio/pdf/LISR.pdf",
+  "veces_uma_anual": 7,
+  "minimo_uma_anual": 1
+ },
+ "imss_obrero": {
+  "fuente": "LSS (texto vigente, última reforma DOF 15-01-2026): salario base de cotización del art. 27, salario diario del art. 29, fr. II (el mensual entre 30), tope de 25 salarios mínimos del art. 28 y cuotas obreras de los arts. 25, 106, 107, 147 y 168; los salarios mínimos que nombra la ley son UMA (transitorio Tercero del decreto de desindexación del salario mínimo, DOF 27-01-2016)",
+  "url": "https://www.diputados.gob.mx/LeyesBiblio/pdf/LSS.pdf",
+  "dias_por_mes": 30,
+  "dias_del_año": 365,
+  "tope_sbc_uma_diarias": 25,
+  "cuotas": [
+   {
+    "rama": "Enfermedades y maternidad, prestaciones en especie: cuota adicional",
+    "porcentaje": 0.4,
+    "sobre_excedente_uma_diarias": 3,
+    "fuente": "LSS, art. 106, fr. II: 2 % sobre lo que pasa de 3 salarios mínimos diarios, reducido 0.16 puntos cada año de 1998 a 2007 por el transitorio Decimonoveno (DOF 21-12-1995)"
+   },
+   {
+    "rama": "Enfermedades y maternidad, prestaciones en dinero",
+    "porcentaje": 0.25,
+    "fuente": "LSS, art. 107, fr. II: el 25 % de una cuota del 1 %"
+   },
+   {
+    "rama": "Gastos médicos de pensionados",
+    "porcentaje": 0.375,
+    "fuente": "LSS, art. 25, segundo párrafo"
+   },
+   {
+    "rama": "Invalidez y vida",
+    "porcentaje": 0.625,
+    "fuente": "LSS, art. 147"
+   },
+   {
+    "rama": "Cesantía en edad avanzada y vejez",
+    "porcentaje": 1.125,
+    "fuente": "LSS, art. 168, fr. II, inciso b)"
+   }
+  ],
+  "nota": "No se modelan el límite inferior del salario base de cotización (art. 28) ni la cuota obrera que paga la empresa cuando el trabajador gana el salario mínimo (art. 36). El retiro (art. 168, fr. I) lo paga solo la empresa."
  }
 }

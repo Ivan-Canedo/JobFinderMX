@@ -1,6 +1,6 @@
 # 08 — Evaluación de vacantes
 
-**Versión:** 1.6 — 2026-11-29 — Comparar una oferta (EVAL-OFERTA): el agente arma la oferta en JSON y la compara en neto contra el paquete actual de 04 con la calculadora de ofertas; desde Web, deja una nota para Code.
+**Versión:** 1.7 — 2026-11-29 — Comparar una oferta (EVAL-OFERTA): cada componente lleva su concepto fiscal, y el neto descuenta, además del ISR con sus exenciones, la cuota obrera del IMSS.
 **Estado:** método de la plantilla. Las condiciones salen de 04 y las familias de 05; queda listo con el paso 5 de `/configurar` (Habilidades y roles).
 **Evaluaciones vigentes desde:** 1.0. Sube a la versión nueva solo si el cambio altera la clasificación de requisitos, las categorías, la elección de núcleos, la cobertura o las condiciones. Un cambio en la fórmula del nivel o en los pesos no lo sube, porque la herramienta recalcula las estrellas desde `nucleos` (EVAL-ENCAJE). Un cambio de 04 tampoco: lo cubre la regla de EVAL-REGISTRO.
 
@@ -232,13 +232,14 @@ El esquema está en 11. Sirve para no volver a evaluar una vacante que reaparece
 
 ## EVAL-OFERTA — Comparar una oferta
 
-**Cuándo:** el titular pide comparar una oferta, como «compara esta oferta». Una oferta es la compensación completa que una empresa le propone durante el proceso, de palabra en una entrevista o en una carta de oferta. No es una vacante: el sueldo que publica un anuncio se compara en bruto con 04/PREF-COMPENSACION (EVAL-CONDICIONES). La oferta se compara contra el paquete actual del titular (04/PREF-PAQUETE), en neto, con el ISR anual calculado por la herramienta; es la excepción a «Cómo comparar» de 04 (ADR 0015).
+**Cuándo:** el titular pide comparar una oferta, como «compara esta oferta». Una oferta es la compensación completa que una empresa le propone durante el proceso, de palabra en una entrevista o en una carta de oferta. No es una vacante: el sueldo que publica un anuncio se compara en bruto con 04/PREF-COMPENSACION (EVAL-CONDICIONES). La oferta se compara contra el paquete actual del titular (04/PREF-PAQUETE), en neto, con el ISR anual y la cuota obrera del IMSS calculados por la herramienta; es la excepción a «Cómo comparar» de 04 (ADR 0015).
 
 **Paquete actual:** la herramienta lo lee del bloque de 04/PREF-PAQUETE. Si está sin llenar, se detiene con código 2: se llena primero con lo que diga el titular, con los montos en bruto y su `PREF-U##` (04/PREF-FUENTES), como un cambio a 04.
 
 **Cómo se arma la oferta:** el agente escribe un archivo JSON con la estructura del bloque de 04/PREF-PAQUETE (los mismos campos, con las mismas reglas), con lo que dijo el titular y nada más:
 
 - Un componente por cada concepto que nombró, con el sueldo base como `"base": true`.
+- Su `concepto` fiscal, de la lista cerrada de 04/PREF-PAQUETE («Conceptos fiscales»). Un pago en efectivo que no es ninguno de los otros es `sueldo`. Un fondo de ahorro al que el titular no aporta lo mismo que la empresa, o del que retira más de dos veces al año, también es `sueldo`; si la oferta no lo aclara, se le pregunta al titular. La parte exenta no se escribe: la decide la herramienta con el concepto y sus topes.
 - El monto en bruto, en el periodo en que lo dijo el reclutador. Si lo dio en neto, o el titular no lo recuerda, va `"pendiente"`: no se toma como 0, no se estima y no se hace la cuenta de neto a bruto.
 - En `fuente`, quién lo dijo y cuándo, como «reclutador, entrevista del 2026-11-20» o «carta de oferta del 2026-11-25».
 - No se agregan componentes que el titular no mencionó.
@@ -252,14 +253,25 @@ Por ejemplo, con montos ficticios:
       "nombre": "Sueldo base",
       "base": true,
       "tipo": "efectivo",
+      "concepto": "sueldo",
       "periodicidad": "mensual",
       "monto": 30000,
       "moneda": "MXN",
       "fuente": "Reclutador, entrevista del 2026-11-20"
     },
     {
+      "nombre": "Vales de despensa",
+      "tipo": "efectivo",
+      "concepto": "vales_despensa",
+      "periodicidad": "mensual",
+      "monto": 2500,
+      "moneda": "MXN",
+      "fuente": "Reclutador, entrevista del 2026-11-20"
+    },
+    {
       "nombre": "Bono anual garantizado",
       "tipo": "efectivo",
+      "concepto": "sueldo",
       "periodicidad": "anual",
       "monto": "pendiente",
       "moneda": "MXN",
@@ -277,11 +289,12 @@ Por ejemplo, con montos ficticios:
 python3 -I herramientas/comparar_oferta.py <temporal>/oferta.json --salida <temporal>/comparacion.json
 ```
 
-Da el total neto mensual y anual de cada lado, la diferencia de la oferta en porcentaje y la base equivalente: el sueldo base mensual bruto que tendría que tener la oferta, con sus demás componentes iguales, para dejarle al titular el mismo neto anual que hoy. El ISR es el del año, con la tarifa anual y el subsidio para el empleo de cada mes cuyo ingreso no pasa del límite del decreto; como ni el paquete ni la oferta dicen en qué mes llega un pago anual, la herramienta lo pone en un solo mes.
+Da el total neto mensual y anual de cada lado, la diferencia de la oferta en porcentaje y la base equivalente: el sueldo base mensual bruto que tendría que tener la oferta, con sus demás componentes iguales, para dejarle al titular el mismo neto anual que hoy. El ISR es el del año, sobre lo gravado, con la tarifa anual y el subsidio para el empleo de cada mes cuyo ingreso gravado no pasa del límite del decreto; como ni el paquete ni la oferta dicen en qué mes llega un pago anual, la herramienta lo pone en un solo mes. La parte exenta de cada componente sale de su concepto fiscal y sus topes en UMA, incluido el tope general de previsión social. La cuota obrera del IMSS se calcula sobre el salario base de cotización que integran los conceptos, así que puede ser distinta en cada lado. El JSON de `--salida` trae, por componente, su parte exenta, su parte gravada y lo que integra al salario base de cotización.
 
 **Cómo se explica el resultado:** en lenguaje sencillo, sin decidir por el titular si acepta.
 
-- **Neto:** lo que le queda después del ISR del año. Las cifras del resumen se dan como salen, sin redondearlas.
+- **Neto:** lo que le queda después del ISR del año y de la cuota obrera del IMSS. Las cifras del resumen se dan como salen, sin redondearlas.
+- **Exentos:** si un lado deja más neto con menos bruto, se explica con su parte exenta: por ejemplo, «los vales no pagan ISR hasta cierto tope, así que te dejan más que el mismo monto en sueldo».
 - **Base equivalente:** es la cifra para negociar, por ejemplo: «para quedarte con lo mismo que hoy, la oferta tendría que darte un sueldo base de $X al mes, en bruto».
 - **Aviso del año:** si la primera línea del resumen dice que los datos fiscales son de otro año, se le dice al titular que el cálculo usa los de ese año.
 - **Preguntas de seguimiento:** se responden con el JSON de `--salida`, sin volver a calcular.

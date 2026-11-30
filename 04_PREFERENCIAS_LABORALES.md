@@ -1,6 +1,6 @@
 # 04 — Preferencias laborales
 
-**Versión:** 1.4 — 2026-11-29 — Paquete actual (PREF-PAQUETE): bloque de componentes para comparar una oferta en neto con la calculadora de ofertas.
+**Versión:** 1.5 — 2026-11-29 — Paquete actual (PREF-PAQUETE): concepto fiscal de cada componente, con su lista cerrada, que decide su parte exenta del ISR y lo que cuenta para la cuota obrera del IMSS.
 **Estado:** plantilla sin llenar. Lo llena el paso 4 de `/configurar` (Preferencias) con las respuestas del titular; el bloque de PREF-UBICACION no trae valores.
 
 ## PREF-USO — Interpretación
@@ -255,6 +255,7 @@ La compensación completa que recibe hoy el titular, componente por componente. 
       "nombre": "Sueldo base",
       "base": true,
       "tipo": "efectivo",
+      "concepto": "sueldo",
       "periodicidad": "mensual",
       "monto": null,
       "moneda": "MXN",
@@ -271,18 +272,36 @@ La compensación completa que recibe hoy el titular, componente por componente. 
 | `nombre` | Cómo lo llama el titular o su recibo de nómina, como «Sueldo base» o «Bono anual garantizado». No se repite en el paquete |
 | `base` | `true` solo en el sueldo base, que es mensual; los demás componentes no llevan el campo. La base equivalente mueve solo este componente de la oferta (08/EVAL-OFERTA) |
 | `tipo` | `"efectivo"`: dinero que se paga siempre, sin depender de metas ni resultados |
+| `concepto` | Su concepto fiscal, de la lista de abajo, como lo llame el recibo de nómina o la oferta. Decide qué parte paga ISR y qué parte cuenta para la cuota del IMSS; ni el titular ni el agente escriben la parte exenta |
 | `periodicidad` | `"mensual"` o `"anual"`. Un efectivo anual es garantizado, como un bono fijo que se paga cada año |
 | `monto` | Lo que se paga en cada periodo, en bruto, en cifras con punto decimal, sin comas ni signos. `"pendiente"` si el titular todavía no lo sabe en bruto: un sueldo que solo conoce en neto queda pendiente hasta tener su recibo de nómina |
 | `moneda` | `"MXN"` |
 | `fuente` | La declaración del titular, `PREF-U##` (PREF-FUENTES), con el recibo de nómina si lo dio |
 
+**Conceptos fiscales:** la lista es cerrada; un concepto que no está aquí detiene la calculadora. Los topes se miden en UMA (Unidad de Medida y Actualización, el valor oficial que usan las leyes para fijar montos) y, con sus fuentes, están en `herramientas/fiscal_mx.json`. La cuota obrera del IMSS es la parte de las cuotas del Seguro Social que se descuenta al trabajador; se calcula sobre el salario base de cotización, que es el sueldo diario más la parte diaria de las prestaciones que la ley suma.
+
+| Concepto | Qué es | ISR | Cuota del IMSS |
+| --- | --- | --- | --- |
+| `sueldo` | El sueldo base y cualquier pago en efectivo sin otro concepto, como un bono fijo | Paga completo | Cuenta completo |
+| `aguinaldo` | El aguinaldo y las demás gratificaciones del año | Exento hasta 30 UMA diarias al año | Cuenta completo |
+| `prima_vacacional` | La prima vacacional | Exenta hasta 15 UMA diarias al año | Cuenta completa |
+| `ptu` | La participación en las utilidades | Exenta hasta 15 UMA diarias al año | No cuenta |
+| `vales_despensa` | Vales o monedero de despensa | Exentos, con el tope de previsión social | Cuenta lo que pasa del 40 % de la UMA diaria por día |
+| `fondo_ahorro` | Lo que aporta la empresa a un fondo de ahorro al que el titular aporta lo mismo y del que retira a lo más dos veces al año; si no cumple, el concepto es `sueldo`. La aportación del titular no es un componente | Exento hasta el 13 % de los componentes `sueldo` y 1.3 UMA anuales | No cuenta |
+| `prevision_social` | Otra previsión social general, como becas, guardería o ayuda para actividades culturales o deportivas | Exenta, con el tope de previsión social | Cuenta completa |
+| `reembolso_medico` | Reembolso de gastos médicos, dentales, hospitalarios o de funeral | Exento | Cuenta completo |
+
+- **Tope de previsión social:** si el resto del ingreso, exento o no, más los vales y la previsión social pasan de 7 UMA anuales, de estos dos solo queda exento lo mayor entre una UMA anual y lo que le falte al resto para llegar a las 7 (LISR art. 93).
+- **Un tope por concepto:** dos componentes con el mismo concepto, como dos pagos de prima vacacional, comparten el tope.
+- **La cuota del IMSS:** la obrera, sobre el salario base de cotización que suman los conceptos, hasta 25 UMA diarias.
+
 **Reglas del bloque:**
 
-- Un solo componente lleva `"base": true`, y es mensual.
+- Un solo componente lleva `"base": true`, es mensual y su concepto es `sueldo`.
 - Los montos van siempre en bruto: la calculadora no hace la cuenta de neto a bruto.
 - Cada componente lleva todos los campos de la tabla, y solo esos.
 
-**Excepción a «Cómo comparar»:** la calculadora compara una oferta contra este paquete en neto, con el ISR anual calculado con la ley vigente en México (ADR 0015). Lleva cada lado de bruto a neto, que «Cómo comparar» no permite. La excepción vale solo para ofertas: las vacantes se comparan como dice arriba.
+**Excepción a «Cómo comparar»:** la calculadora compara una oferta contra este paquete en neto, con el ISR anual y la cuota obrera del IMSS calculados con la ley vigente en México (ADR 0015). Lleva cada lado de bruto a neto, que «Cómo comparar» no permite. La excepción vale solo para ofertas: las vacantes se comparan como dice arriba.
 
 ## PREF-CONTRATACION — Duración y relación
 

@@ -6,15 +6,26 @@ Uso:
 
 El paquete actual sale del bloque de 04/PREF-PAQUETE; la oferta, del archivo JSON que arma el agente con lo que dice
 el titular, con la misma estructura, en el directorio temporal de la sesión. Los datos fiscales (tarifa anual del ISR
-del art. 152, subsidio para el empleo y UMA) salen de fiscal_mx.json, junto al script, también con --copia. Las
-ofertas se comparan en neto, con el ISR anual calculado; es la excepción a «Cómo comparar» de 04 (ADR 0015).
+del art. 152, subsidio para el empleo, UMA, conceptos fiscales con sus topes y cuotas obreras del IMSS) salen de
+fiscal_mx.json, junto al script, también con --copia. Las ofertas se comparan en neto, con el ISR anual y la cuota
+obrera del IMSS calculados; es la excepción a «Cómo comparar» de 04 (ADR 0015).
 
-Cada lado suma su efectivo mensual (por 12) y anual garantizado como ingreso gravado del año. Su ISR es el de la
-tarifa anual menos el subsidio para el empleo de cada mes cuyo ingreso no pasa del límite del decreto, sin bajar de 0:
-el excedente del subsidio no se entrega. Los pagos anuales se suponen en un solo mes. El neto anual es el ingreso menos el ISR,
-y el mensual, su doceava parte. La diferencia es la del neto anual de la oferta frente al del paquete actual, en
-porcentaje, y la base equivalente, el sueldo base mensual bruto mínimo de la oferta, con lo demás igual, cuyo neto
-anual alcanza al del paquete actual.
+Cada lado suma su efectivo mensual (por 12) y anual garantizado como ingreso del año. El concepto fiscal de cada
+componente, una clave de «conceptos» de la tabla fiscal, decide su parte exenta del ISR: nada, todo, hasta un número
+de UMA diarias o, en el fondo de ahorro, hasta un porcentaje del sueldo (los componentes con concepto «sueldo») con un
+tope en UMA anuales. Cada tope vale para el concepto, y lo exento se reparte entre sus componentes según su monto. La
+previsión social sujeta al tope general (LISR art. 93, penúltimo párrafo) queda exenta completa mientras el resto del
+ingreso, exento o no, más ella no pase de 7 UMA anuales; si pasa, queda exento lo mayor entre una UMA anual y lo que le falte al resto para llegar a las 7, sin pasar
+de su monto. Lo demás es ingreso gravado.
+
+Su ISR es el de la tarifa anual sobre lo gravado menos el subsidio para el empleo de cada mes cuyo ingreso gravado no
+pasa del límite del decreto, sin bajar de 0: el excedente del subsidio no se entrega. Los pagos anuales se suponen en
+un solo mes. El salario base de cotización diario suma lo que integra cada concepto (el mensual entre 30, el anual
+entre 365), sin pasar de su tope en UMA diarias; la cuota obrera anual son 365 días de las cuotas de la tabla, unas
+sobre el salario base de cotización y otras sobre lo que pasa de un número de UMA diarias. El neto anual es el
+ingreso menos el ISR y la cuota obrera, y el mensual, su doceava parte. La diferencia es la del neto anual de la
+oferta frente al del paquete actual, en porcentaje, y la base equivalente, el sueldo base mensual bruto mínimo de la
+oferta, con lo demás igual, cuyo neto anual alcanza al del paquete actual.
 
 Si el bloque de 04 falta, está sin llenar o no cumple sus reglas, si la oferta no se puede leer o no las cumple, o si
 falta la tabla fiscal o está mal formada, termina con código 2 sin calcular. Un monto «pendiente» no se toma como 0 ni
@@ -32,11 +43,11 @@ import os
 import re
 import sys
 
-VERSION = "1.0"
+VERSION = "1.1"
 TABLA_FISCAL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fiscal_mx.json")
 TIPOS = {"efectivo"}
 PERIODICIDADES = {"mensual": 12, "anual": 1}
-CAMPOS = {"nombre", "tipo", "periodicidad", "monto", "moneda", "fuente", "base"}
+CAMPOS = {"nombre", "tipo", "concepto", "periodicidad", "monto", "moneda", "fuente", "base"}
 PENDIENTE = "pendiente"
 
 
@@ -63,9 +74,9 @@ def es_monto(x):
     return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) and x >= 0
 
 
-def comprobar_paquete(p, mal, sin_llenar):
+def comprobar_paquete(p, conceptos, mal, sin_llenar):
     """Los componentes de un paquete (el bloque de 04 o la oferta), comprobados con las reglas de 04/PREF-PAQUETE.
-    mal: termina con el mensaje; sin_llenar: el mensaje de un monto en null."""
+    conceptos: los de la tabla fiscal; mal: termina con el mensaje; sin_llenar: el mensaje de un monto en null."""
     if not isinstance(p, dict) or set(p) != {"componentes"} or not isinstance(p["componentes"], list):
         mal('debe ser un objeto con una sola clave, "componentes", con la lista de componentes.')
     componentes = p["componentes"]
@@ -89,6 +100,9 @@ def comprobar_paquete(p, mal, sin_llenar):
             mal(sin_llenar)
         if c.get("tipo") not in TIPOS:
             mal(f"«{nombre}»: tipo debe ser \"efectivo\"; dice {c.get('tipo')!r}.")
+        if c.get("concepto") not in conceptos:
+            mal(f"«{nombre}»: concepto {c.get('concepto')!r} no es un concepto fiscal de la lista; debe ser uno de "
+                f"{', '.join(conceptos)} (04/PREF-PAQUETE, «Conceptos fiscales»).")
         if c.get("periodicidad") not in PERIODICIDADES:
             mal(f"«{nombre}»: periodicidad debe ser \"mensual\" o \"anual\"; dice {c.get('periodicidad')!r}.")
         if not (es_monto(c["monto"]) or c["monto"] == PENDIENTE):
@@ -105,10 +119,12 @@ def comprobar_paquete(p, mal, sin_llenar):
         mal(f"debe tener un solo sueldo base (\"base\": true); tiene {len(bases)}.")
     if bases[0]["periodicidad"] != "mensual":
         mal(f"el sueldo base «{bases[0]['nombre']}» debe ser mensual.")
+    if bases[0]["concepto"] != "sueldo":
+        mal(f"el sueldo base «{bases[0]['nombre']}» debe llevar el concepto \"sueldo\".")
     return componentes
 
 
-def leer_paquete_actual(raiz):
+def leer_paquete_actual(raiz, conceptos):
     """Los componentes del bloque de 04/PREF-PAQUETE de la copia en raiz, o código 2 si falta o no sirve."""
     ruta = os.path.join(raiz, "04_PREFERENCIAS_LABORALES.md")
     try:
@@ -128,11 +144,11 @@ def leer_paquete_actual(raiz):
         p = json.loads(bloque)
     except ValueError as e:
         mal(f"el bloque no es JSON válido ({e}).")
-    return comprobar_paquete(p, mal, "el bloque está sin llenar (un monto en null); anota el paquete actual con lo "
-                                     "que diga el titular, como dice 08/EVAL-OFERTA.")
+    return comprobar_paquete(p, conceptos, mal, "el bloque está sin llenar (un monto en null); anota el paquete "
+                                                "actual con lo que diga el titular, como dice 08/EVAL-OFERTA.")
 
 
-def leer_oferta(ruta):
+def leer_oferta(ruta, conceptos):
     """Los componentes de la oferta, con las reglas del bloque de 04/PREF-PAQUETE, o código 2 si no sirve."""
     try:
         with open(ruta, encoding="utf-8") as f:
@@ -141,7 +157,7 @@ def leer_oferta(ruta):
         error(f"{ruta}: no se pudo leer el archivo de la oferta ({e.strerror}).")
     except ValueError as e:
         error(f"{ruta}: la oferta no es JSON válido ({e}).")
-    return comprobar_paquete(p, lambda m: error(f"{ruta}, oferta: {m}"),
+    return comprobar_paquete(p, conceptos, lambda m: error(f"{ruta}, oferta: {m}"),
                              "un monto está en null; lo que la oferta no aclara va como \"pendiente\".")
 
 
@@ -164,13 +180,39 @@ def leer_tabla_fiscal(ruta):
                 and es_monto(s["porcentaje_uma_mensual"]) and es_monto(s["limite_ingreso_mensual"])
                 and isinstance(tramos, list) and tramos
                 and all(es_monto(x[c]) for x in tramos for c in ("limite_inferior", "cuota_fija", "porcentaje"))
-                and [x["limite_inferior"] for x in tramos] == sorted(x["limite_inferior"] for x in tramos))
+                and [x["limite_inferior"] for x in tramos] == sorted(x["limite_inferior"] for x in tramos)
+                and es_monto(t["uma"]["diaria"]) and es_monto(t["uma"]["anual"]))
     except (KeyError, TypeError):
         bien = False
     if not bien:
-        mal("la tabla fiscal está mal formada: le falta el año, la UMA mensual, el subsidio para el empleo o los "
-            "tramos de la tarifa anual del ISR, ordenados")
+        mal("la tabla fiscal está mal formada: le falta el año, la UMA, el subsidio para el empleo o los tramos de la "
+            "tarifa anual del ISR, ordenados")
+    try:
+        conceptos, tope, imss = t["conceptos"], t["tope_prevision_social"], t["imss_obrero"]
+        bien = (isinstance(conceptos, dict) and "sueldo" in conceptos
+                and all(regla_bien(c) for c in conceptos.values())
+                and es_monto(tope["veces_uma_anual"]) and es_monto(tope["minimo_uma_anual"])
+                and all(es_monto(imss[c]) and imss[c] > 0 for c in ("dias_por_mes", "dias_del_año"))
+                and es_monto(imss["tope_sbc_uma_diarias"]) and isinstance(imss["cuotas"], list)
+                and all(es_monto(q["porcentaje"]) and es_monto(q.get("sobre_excedente_uma_diarias", 0))
+                        for q in imss["cuotas"]))
+    except (KeyError, TypeError, AttributeError):
+        bien = False
+    if not bien:
+        mal("la tabla fiscal está mal formada: le faltan los conceptos fiscales (con \"sueldo\"), sus reglas de "
+            "exención y de integración, el tope de previsión social o las cuotas obreras del IMSS")
     return t
+
+
+def regla_bien(c):
+    """Las reglas de un concepto fiscal de la tabla, con el vocabulario que entiende el cálculo."""
+    e, sbc = c["exento_isr"], c["sbc"]
+    exento = (e in ("nada", "todo") or (isinstance(e, dict) and (
+        (set(e) == {"uma_diarias"} and es_monto(e["uma_diarias"]))
+        or (set(e) == {"porcentaje_del_sueldo", "uma_anuales"} and all(map(es_monto, e.values()))))))
+    integra = sbc in ("integra", "no_integra") or (
+        isinstance(sbc, dict) and set(sbc) == {"porcentaje_uma_diaria"} and es_monto(sbc["porcentaje_uma_diaria"]))
+    return exento and integra and isinstance(c["tope_prevision_social"], bool)
 
 
 def isr_de_tarifa(gravado, tramos):
@@ -184,32 +226,108 @@ def isr_de_tarifa(gravado, tramos):
     return tramo["cuota_fija"] + (gravado - tramo["limite_inferior"]) * tramo["porcentaje"] / 100
 
 
+TOTALES = ("bruto_anual", "exento_anual", "gravado_anual", "isr_tarifa", "subsidio_anual", "isr_anual", "sbc_diario",
+           "imss_obrero_anual", "neto_anual", "neto_mensual")
+
+
+def por_concepto(filas, repartir):
+    """Aplica repartir(total del concepto, sus filas) a cada concepto, que da cuánto le toca a todo el concepto, y lo
+    reparte entre sus filas según la parte de cada una en el total."""
+    for concepto in {f["concepto"] for f in filas}:
+        suyas = [f for f in filas if f["concepto"] == concepto]
+        yield from ((f, repartir(suyas) * f["parte"] / sum(g["parte"] for g in suyas) if f["parte"] else 0.0)
+                    for f in suyas)
+
+
+def exentar(filas, fiscal):
+    """La parte exenta del ISR de cada fila, en «exento_anual», con los topes de su concepto y el tope general de
+    previsión social (LISR art. 93)."""
+    conceptos, uma = fiscal["conceptos"], fiscal["uma"]
+    sueldo = sum(f["anual"] for f in filas if f["concepto"] == "sueldo")
+
+    def tope(suyas):
+        total, regla = sum(f["anual"] for f in suyas), conceptos[suyas[0]["concepto"]]["exento_isr"]
+        if regla == "nada":
+            return 0.0
+        if regla == "todo":
+            return total
+        if "uma_diarias" in regla:
+            return min(total, regla["uma_diarias"] * uma["diaria"])
+        return min(total, regla["porcentaje_del_sueldo"] / 100 * sueldo, regla["uma_anuales"] * uma["anual"])
+
+    for f in filas:
+        f["parte"] = f["anual"]
+    for f, exento in list(por_concepto(filas, tope)):
+        f["exento_anual"] = exento
+    for f in filas:
+        del f["parte"]
+    sujetas = [f for f in filas if conceptos[f["concepto"]]["tope_prevision_social"]]
+    prevision = sum(f["exento_anual"] for f in sujetas)
+    if prevision:
+        t = fiscal["tope_prevision_social"]
+        resto = sum(f["anual"] for f in filas) - prevision
+        limite = min(prevision, max(t["minimo_uma_anual"] * uma["anual"], t["veces_uma_anual"] * uma["anual"] - resto))
+        for f in sujetas:
+            f["exento_anual"] *= limite / prevision
+    for f in filas:
+        f["gravado_anual"] = f["anual"] - f["exento_anual"]
+
+
+def integrar(filas, fiscal):
+    """Lo que integra cada fila al salario base de cotización diario (LSS art. 27), en «sbc_diario», y la cuota
+    obrera anual del lado sobre el total, con su tope (LSS art. 28)."""
+    conceptos, uma, imss = fiscal["conceptos"], fiscal["uma"], fiscal["imss_obrero"]
+
+    def integra(suyas):
+        diario, regla = sum(f["parte"] for f in suyas), conceptos[suyas[0]["concepto"]]["sbc"]
+        if regla == "integra":
+            return diario
+        if regla == "no_integra":
+            return 0.0
+        return max(0.0, diario - regla["porcentaje_uma_diaria"] / 100 * uma["diaria"])
+
+    for f in filas:
+        f["parte"] = f["monto"] / (imss["dias_por_mes"] if f["periodicidad"] == "mensual" else imss["dias_del_año"])
+    for f, diario in list(por_concepto(filas, integra)):
+        f["sbc_diario"] = diario
+    for f in filas:
+        del f["parte"]
+    sbc = min(sum(f["sbc_diario"] for f in filas), imss["tope_sbc_uma_diarias"] * uma["diaria"])
+    cuota = sum(q["porcentaje"] / 100 * max(0.0, sbc - q.get("sobre_excedente_uma_diarias", 0) * uma["diaria"])
+                for q in imss["cuotas"])
+    return sbc, cuota * imss["dias_del_año"]
+
+
 def calcular(componentes, fiscal):
     """El lado de una comparación. Sin totales (None) si algún monto está pendiente."""
-    filas = [{"nombre": c["nombre"], "tipo": c["tipo"], "periodicidad": c["periodicidad"], "monto": c["monto"],
+    filas = [{"nombre": c["nombre"], "tipo": c["tipo"], "concepto": c["concepto"], "periodicidad": c["periodicidad"],
+              "monto": c["monto"],
               "anual": (None if c["monto"] == PENDIENTE else c["monto"] * PERIODICIDADES[c["periodicidad"]])}
              for c in componentes]
     pendientes = [f["nombre"] for f in filas if f["anual"] is None]
-    lado = {"componentes": filas, "pendientes": pendientes, "bruto_anual": None, "isr_tarifa": None,
-            "subsidio_anual": None, "isr_anual": None, "neto_anual": None, "neto_mensual": None}
+    lado = {"componentes": filas, "pendientes": pendientes, **dict.fromkeys(TOTALES)}
     if pendientes:
         return lado
-    gravado = sum(f["anual"] for f in filas)
+    exentar(filas, fiscal)
+    sbc, cuota_imss = integrar(filas, fiscal)
+    bruto, gravado = sum(f["anual"] for f in filas), sum(f["gravado_anual"] for f in filas)
     meses = meses_con_subsidio(filas, fiscal["subsidio_empleo"]["limite_ingreso_mensual"])
     subsidio = meses * fiscal["uma"]["mensual"] * fiscal["subsidio_empleo"]["porcentaje_uma_mensual"] / 100
     tarifa = isr_de_tarifa(gravado, fiscal["isr_anual"]["tramos"])
     isr = max(0.0, tarifa - subsidio)
-    lado.update(bruto_anual=gravado, isr_tarifa=tarifa, meses_con_subsidio=meses, subsidio_anual=subsidio,
-                isr_anual=isr, neto_anual=gravado - isr, neto_mensual=(gravado - isr) / 12)
+    neto = bruto - isr - cuota_imss
+    lado.update(bruto_anual=bruto, exento_anual=bruto - gravado, gravado_anual=gravado, isr_tarifa=tarifa,
+                meses_con_subsidio=meses, subsidio_anual=subsidio, isr_anual=isr, sbc_diario=sbc,
+                imss_obrero_anual=cuota_imss, neto_anual=neto, neto_mensual=neto / 12)
     return lado
 
 
 def meses_con_subsidio(filas, limite):
     """Los meses del año cuyo ingreso gravado no pasa del límite del decreto. Los pagos anuales se suponen en un
     solo mes, porque ni el paquete ni la oferta dicen cuál: ese mes suma el mensual y los anuales, y los otros 11,
-    solo el mensual."""
-    mensual = sum(f["monto"] for f in filas if f["periodicidad"] == "mensual")
-    anual = sum(f["monto"] for f in filas if f["periodicidad"] == "anual")
+    solo el mensual. Lo gravado de un componente mensual se reparte igual en los 12 meses."""
+    mensual = sum(f["gravado_anual"] / 12 for f in filas if f["periodicidad"] == "mensual")
+    anual = sum(f["gravado_anual"] for f in filas if f["periodicidad"] == "anual")
     if mensual > limite:
         return 0
     return 12 if mensual + anual <= limite else 11
@@ -267,13 +385,14 @@ def resumen(res):
     """El resumen en texto: primero los avisos, después los totales de cada lado, la diferencia, la base equivalente
     y los pendientes."""
     lineas = list(res["avisos"])
-    lineas.append(f"Comparación en neto: ISR anual (art. 152) con subsidio para el empleo; datos fiscales de "
-                  f"{res['fiscal']['año']}.")
+    lineas.append(f"Comparación en neto: ISR anual (art. 152) con subsidio para el empleo, exenciones por concepto "
+                  f"fiscal y cuota obrera del IMSS; datos fiscales de {res['fiscal']['año']}.")
     for clave, titulo in (("actual", "Paquete actual"), ("oferta", "Oferta")):
         lado = res[clave]
         lineas.append(f"{titulo}: neto mensual {pesos(lado['neto_mensual'])} · neto anual {pesos(lado['neto_anual'])}"
                       + ("" if lado["neto_anual"] is None else
-                         f" (bruto anual {pesos(lado['bruto_anual'])}, ISR anual {pesos(lado['isr_anual'])})"))
+                         f" (bruto anual {pesos(lado['bruto_anual'])}, exento {pesos(lado['exento_anual'])}, ISR anual "
+                         f"{pesos(lado['isr_anual'])}, IMSS anual {pesos(lado['imss_obrero_anual'])})"))
     d = res["diferencia_porcentaje"]
     if d is not None:
         diferencia = f"{d:+.2f} %"
@@ -291,9 +410,13 @@ def resumen(res):
 
 def para_la_salida(lado):
     """El lado como va a la salida: los montos redondeados al centavo."""
-    for c in ("bruto_anual", "isr_tarifa", "subsidio_anual", "isr_anual", "neto_anual", "neto_mensual"):
+    for c in TOTALES:
         if lado[c] is not None:
             lado[c] = round(lado[c], 2)
+    for f in lado["componentes"]:
+        for c in ("exento_anual", "gravado_anual", "sbc_diario"):
+            if c in f:
+                f[c] = round(f[c], 2)
     return lado
 
 
@@ -317,9 +440,9 @@ def main():
         if not os.path.isdir(a.copia):
             ap.error(f"--copia: {a.copia!r} no existe o no es una carpeta")
         raiz = os.path.abspath(a.copia)
-    actual = leer_paquete_actual(raiz)
-    oferta = leer_oferta(a.oferta)
     fiscal = leer_tabla_fiscal(TABLA_FISCAL)
+    actual = leer_paquete_actual(raiz, fiscal["conceptos"])
+    oferta = leer_oferta(a.oferta, fiscal["conceptos"])
 
     avisos = []
     año = dt.date.today().year

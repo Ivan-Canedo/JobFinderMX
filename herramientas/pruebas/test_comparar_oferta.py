@@ -12,6 +12,7 @@ fiscal real solo se revisa en su formato (TablaFiscal), como la tabla de países
 import datetime as dt
 import json
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -21,20 +22,53 @@ import unittest
 RAIZ = pathlib.Path(__file__).resolve().parents[2]
 SCRIPT = RAIZ / "herramientas" / "comparar_oferta.py"
 ESTE_AÑO = dt.date.today().year
+FUENTES_OFICIALES = r"^https://(www\.inegi\.org\.mx|dof\.gob\.mx|www\.diputados\.gob\.mx)/"
 
 # Tabla fiscal ficticia: 10 % hasta 100,000 al año y 20 % sobre el excedente; subsidio de 100 al mes (10 % de una
-# UMA mensual de 1,000) si el ingreso gravado mensual no pasa de 5,000
+# UMA mensual de 1,000) si el ingreso gravado mensual no pasa de 5,000. La UMA diaria (100) y la anual (36,500) no
+# guardan la relación de la real con la mensual: son números redondos para calcular a mano los topes. Las cuotas
+# obreras del IMSS están vacías, para que las demás pruebas no las sumen; TABLA_CON_IMSS las trae.
 TABLA_FISCAL = {
     "año": ESTE_AÑO,
     "fuente": "Tabla ficticia para las pruebas (datos sintéticos)",
-    "uma": {"fuente": "Ficticia", "url": "https://example.com/uma", "diaria": 1000 / 30.4, "mensual": 1000,
-            "anual": 12000},
+    "uma": {"fuente": "Ficticia", "url": "https://example.com/uma", "diaria": 100, "mensual": 1000,
+            "anual": 36500},
     "isr_anual": {"fuente": "Ficticia", "url": "https://example.com/isr", "tramos": [
         {"limite_inferior": 0.01, "limite_superior": 100000, "cuota_fija": 0, "porcentaje": 10},
         {"limite_inferior": 100000.01, "limite_superior": None, "cuota_fija": 10000, "porcentaje": 20}]},
     "subsidio_empleo": {"fuente": "Ficticia", "url": "https://example.com/subsidio", "porcentaje_uma_mensual": 10,
                         "limite_ingreso_mensual": 5000, "nota": "Ficticia."},
+    # Topes ficticios: aguinaldo 3,000 al año, prima vacacional y PTU 1,500, fondo de ahorro el 13 % del sueldo hasta
+    # 47,450; previsión social exenta hasta 7 UMA anuales (255,500) con un mínimo de 36,500; despensa fuera del
+    # salario base de cotización hasta 40 al día
+    "conceptos": {
+        "sueldo": {"exento_isr": "nada", "tope_prevision_social": False, "sbc": "integra", "fuente": "Ficticia"},
+        "aguinaldo": {"exento_isr": {"uma_diarias": 30}, "tope_prevision_social": False, "sbc": "integra",
+                      "fuente": "Ficticia"},
+        "prima_vacacional": {"exento_isr": {"uma_diarias": 15}, "tope_prevision_social": False, "sbc": "integra",
+                             "fuente": "Ficticia"},
+        "ptu": {"exento_isr": {"uma_diarias": 15}, "tope_prevision_social": False, "sbc": "no_integra",
+                "fuente": "Ficticia"},
+        "vales_despensa": {"exento_isr": "todo", "tope_prevision_social": True, "sbc": {"porcentaje_uma_diaria": 40},
+                           "fuente": "Ficticia"},
+        "fondo_ahorro": {"exento_isr": {"porcentaje_del_sueldo": 13, "uma_anuales": 1.3},
+                         "tope_prevision_social": False, "sbc": "no_integra", "fuente": "Ficticia"},
+        "prevision_social": {"exento_isr": "todo", "tope_prevision_social": True, "sbc": "integra",
+                             "fuente": "Ficticia"},
+        "reembolso_medico": {"exento_isr": "todo", "tope_prevision_social": False, "sbc": "integra",
+                             "fuente": "Ficticia"},
+    },
+    "tope_prevision_social": {"fuente": "Ficticia", "url": "https://example.com/ps", "veces_uma_anual": 7,
+                              "minimo_uma_anual": 1},
+    "imss_obrero": {"fuente": "Ficticia", "url": "https://example.com/imss", "dias_por_mes": 30, "dias_del_año": 365,
+                    "tope_sbc_uma_diarias": 25, "cuotas": []},
 }
+
+# Cuotas obreras ficticias: 2 % del salario base de cotización y 1 % de lo que pasa de 3 UMA diarias (300); el salario
+# base de cotización llega hasta 25 UMA diarias (2,500)
+TABLA_CON_IMSS = {**TABLA_FISCAL, "imss_obrero": {**TABLA_FISCAL["imss_obrero"], "cuotas": [
+    {"rama": "Ficticia fija", "porcentaje": 2, "fuente": "Ficticia"},
+    {"rama": "Ficticia excedente", "porcentaje": 1, "sobre_excedente_uma_diarias": 3, "fuente": "Ficticia"}]}}
 
 LECTOR_CP1252 = """import runpy, sys
 for flujo in (sys.stdout, sys.stderr):
@@ -44,9 +78,10 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 """
 
 
-def componente(nombre, monto, periodicidad="mensual", base=False, fuente="Dato sintético de prueba"):
-    c = {"nombre": nombre, "tipo": "efectivo", "periodicidad": periodicidad, "monto": monto, "moneda": "MXN",
-         "fuente": fuente}
+def componente(nombre, monto, periodicidad="mensual", base=False, fuente="Dato sintético de prueba",
+               concepto="sueldo"):
+    c = {"nombre": nombre, "tipo": "efectivo", "concepto": concepto, "periodicidad": periodicidad, "monto": monto,
+         "moneda": "MXN", "fuente": fuente}
     if base:
         c["base"] = True
     return c
@@ -248,6 +283,15 @@ class NoCalcula(CopiaFicticia):
             with self.subTest(caso):
                 self.assertNoCalcula(self.correr(bloque, paquete(1000)), "PREF-PAQUETE")
 
+    def test_un_concepto_fiscal_desconocido_se_nombra(self):
+        bloque = paquete(1000, con_concepto("Bono", 500, "bono_magico", "anual"))
+        self.assertNoCalcula(self.correr(bloque, paquete(1000)), "PREF-PAQUETE", "bono_magico", "vales_despensa")
+        self.assertNoCalcula(self.correr(paquete(1000), bloque), "oferta", "bono_magico")
+
+    def test_el_sueldo_base_lleva_el_concepto_sueldo(self):
+        bloque = {"componentes": [{**componente("Sueldo base", 1000, base=True), "concepto": "aguinaldo"}]}
+        self.assertNoCalcula(self.correr(bloque, paquete(1000)), "PREF-PAQUETE", "sueldo")
+
     def test_un_campo_que_falta_se_nombra_en_lugar_de_decir_sin_llenar(self):
         sin_monto = {k: v for k, v in componente("Bono", 500, "anual").items() if k != "monto"}
         r = self.correr(paquete(1000, sin_monto), paquete(1000))
@@ -275,6 +319,186 @@ class NoCalcula(CopiaFicticia):
         self.assertNoCalcula(self.correr(paquete(1000), paquete(1000)), "fiscal_mx.json")
         self.tabla({**TABLA_FISCAL, "isr_anual": {"fuente": "Ficticia", "tramos": []}})
         self.assertNoCalcula(self.correr(paquete(1000), paquete(1000)), "fiscal_mx.json")
+
+    def test_con_las_reglas_de_un_concepto_o_del_imss_mal_formadas(self):
+        conceptos = TABLA_FISCAL["conceptos"]
+        casos = {
+            "sin conceptos": {k: v for k, v in TABLA_FISCAL.items() if k != "conceptos"},
+            "sin el concepto sueldo": {**TABLA_FISCAL, "conceptos": {k: v for k, v in conceptos.items()
+                                                                     if k != "sueldo"}},
+            "exención desconocida": {**TABLA_FISCAL, "conceptos": {**conceptos, "ptu": {
+                **conceptos["ptu"], "exento_isr": {"dias": 15}}}},
+            "integración desconocida": {**TABLA_FISCAL, "conceptos": {**conceptos, "ptu": {
+                **conceptos["ptu"], "sbc": "a veces"}}},
+            "sin tope de previsión social": {k: v for k, v in TABLA_FISCAL.items() if k != "tope_prevision_social"},
+            "cuota sin porcentaje": {**TABLA_FISCAL, "imss_obrero": {**TABLA_FISCAL["imss_obrero"],
+                                                                     "cuotas": [{"rama": "X"}]}},
+        }
+        for caso, tabla in casos.items():
+            with self.subTest(caso):
+                self.tabla(tabla)
+                self.assertNoCalcula(self.correr(paquete(1000), paquete(1000)), "fiscal_mx.json")
+
+
+def con_concepto(nombre, monto, concepto, periodicidad="mensual"):
+    return componente(nombre, monto, periodicidad, concepto=concepto)
+
+
+def por_nombre(lado):
+    return {c["nombre"]: c for c in lado["componentes"]}
+
+
+class Exenciones(CopiaFicticia):
+    def test_un_aguinaldo_bajo_su_tope_queda_exento_y_deja_mas_neto_que_el_mismo_monto_en_sueldo(self):
+        # Actual: 10,000 al mes + aguinaldo de 2,000, exento (tope 3,000): gravado 120,000; ISR 14,000; neto 108,000.
+        # Oferta: lo mismo, pero el pago anual es sueldo: gravado 122,000; ISR 14,400; neto 107,600
+        actual = paquete(10000, con_concepto("Aguinaldo", 2000, "aguinaldo", "anual"))
+        oferta = paquete(10000, componente("Pago anual", 2000, "anual"))
+        res, _ = self.resultado(actual, oferta)
+        aguinaldo = por_nombre(res["actual"])["Aguinaldo"]
+        self.assertEqual((aguinaldo["exento_anual"], aguinaldo["gravado_anual"]), (2000, 0))
+        self.assertEqual(res["actual"]["gravado_anual"], 120000)
+        self.assertEqual(res["actual"]["neto_anual"], 108000)
+        self.assertEqual(res["oferta"]["neto_anual"], 107600)
+
+    def test_un_aguinaldo_sobre_su_tope_paga_isr_por_el_excedente(self):
+        # Aguinaldo de 5,000: exento 3,000, gravado 2,000; gravado 122,000; ISR 14,400; neto 125,000 - 14,400
+        res, _ = self.resultado(paquete(10000, con_concepto("Aguinaldo", 5000, "aguinaldo", "anual")), paquete(10000))
+        aguinaldo = por_nombre(res["actual"])["Aguinaldo"]
+        self.assertEqual((aguinaldo["exento_anual"], aguinaldo["gravado_anual"]), (3000, 2000))
+        self.assertEqual(res["actual"]["exento_anual"], 3000)
+        self.assertEqual(res["actual"]["neto_anual"], 110600)
+
+    def test_el_tope_es_de_cada_concepto_y_no_de_cada_componente(self):
+        # Dos pagos de prima vacacional de 1,000 comparten el tope de 1,500: 750 exentos cada uno. PTU de 4,000:
+        # 1,500 exentos y 2,500 gravados
+        actual = paquete(10000, con_concepto("Prima de verano", 1000, "prima_vacacional", "anual"),
+                         con_concepto("Prima de invierno", 1000, "prima_vacacional", "anual"),
+                         con_concepto("PTU", 4000, "ptu", "anual"))
+        res, _ = self.resultado(actual, paquete(10000))
+        c = por_nombre(res["actual"])
+        self.assertEqual(c["Prima de verano"]["exento_anual"], 750)
+        self.assertEqual(c["Prima de invierno"]["exento_anual"], 750)
+        self.assertEqual((c["PTU"]["exento_anual"], c["PTU"]["gravado_anual"]), (1500, 2500))
+        # Gravado: 120,000 + 500 + 2,500 = 123,000; ISR 14,600; neto 126,000 - 14,600
+        self.assertEqual(res["actual"]["neto_anual"], 111400)
+
+    def test_el_fondo_de_ahorro_se_exenta_hasta_el_13_por_ciento_del_sueldo_y_su_tope_en_uma(self):
+        casos = {
+            # 13 % de 120,000 = 15,600
+            "bajo los dos topes": (10000, 1000, 12000, 0),
+            "sobre el 13 % del sueldo": (10000, 1500, 15600, 2400),
+            # 13 % de 600,000 = 78,000, pero el tope es 1.3 UMA anuales: 47,450
+            "sobre el tope en UMA": (50000, 5000, 47450, 12550),
+        }
+        for caso, (base, fondo, exento, gravado) in casos.items():
+            with self.subTest(caso):
+                res, _ = self.resultado(paquete(base, con_concepto("Fondo de ahorro", fondo, "fondo_ahorro")),
+                                        paquete(base))
+                f = por_nombre(res["actual"])["Fondo de ahorro"]
+                self.assertEqual((f["exento_anual"], f["gravado_anual"]), (exento, gravado))
+
+    def test_unos_vales_dejan_mas_neto_que_el_mismo_monto_en_sueldo(self):
+        # Actual: 12,000 al mes = 144,000; ISR 18,800; neto 125,200. Oferta: 10,000 + vales de 2,000, exentos:
+        # gravado 120,000; ISR 14,000; neto 130,000; diferencia 4,800 / 125,200
+        oferta = paquete(10000, con_concepto("Vales de despensa", 2000, "vales_despensa"))
+        res, _ = self.resultado(paquete(12000), oferta)
+        self.assertEqual(res["oferta"]["neto_anual"], 130000)
+        self.assertEqual(res["diferencia_porcentaje"], 3.83)
+        # 12B + 24,000 - (10,000 + 0.2 (12B - 100,000)) = 125,200 → 9.6B = 91,200 → B = 9,500
+        self.assertEqual(res["base_equivalente"], 9500)
+
+
+class TopeDePrevisionSocial(CopiaFicticia):
+    def test_bajo_el_tope_toda_la_prevision_social_queda_exenta(self):
+        # 120,000 + 24,000 = 144,000, bajo 7 UMA anuales (255,500)
+        res, _ = self.resultado(paquete(10000, con_concepto("Vales", 2000, "vales_despensa")), paquete(10000))
+        self.assertEqual(por_nombre(res["actual"])["Vales"]["exento_anual"], 24000)
+
+    def test_sobre_el_tope_solo_queda_exenta_una_uma_anual(self):
+        # Sueldo 240,000 + vales 60,000 = 300,000 > 255,500: exento el mayor de 36,500 y 255,500 - 240,000, que es
+        # 36,500. Gravado 240,000 + 23,500 = 263,500; ISR 10,000 + 0.2 x 163,500 = 42,700; neto 257,300
+        res, _ = self.resultado(paquete(20000, con_concepto("Vales", 5000, "vales_despensa")), paquete(20000))
+        vales = por_nombre(res["actual"])["Vales"]
+        self.assertEqual((vales["exento_anual"], vales["gravado_anual"]), (36500, 23500))
+        self.assertEqual(res["actual"]["neto_anual"], 257300)
+
+    def test_el_limite_no_deja_la_suma_bajo_siete_uma_anuales(self):
+        # Sueldo 180,000 + vales 96,000 = 276,000 > 255,500: exento 255,500 - 180,000 = 75,500, más que una UMA anual
+        res, _ = self.resultado(paquete(15000, con_concepto("Vales", 8000, "vales_despensa")), paquete(15000))
+        self.assertEqual(por_nombre(res["actual"])["Vales"]["exento_anual"], 75500)
+        # Gravado 180,000 + 20,500 = 200,500; ISR 10,000 + 0.2 x 100,500 = 30,100; neto 276,000 - 30,100
+        self.assertEqual(res["actual"]["neto_anual"], 245900)
+
+    def test_el_tope_se_reparte_entre_los_conceptos_de_prevision_social(self):
+        # Vales 60,000 y otra previsión social 60,000 sobre 240,000: el exento de 255,500 - 240,000 = 15,500 sería
+        # menor que una UMA anual, así que quedan 36,500, mitad y mitad
+        actual = paquete(20000, con_concepto("Vales", 5000, "vales_despensa"),
+                         con_concepto("Ayuda deportiva", 5000, "prevision_social"))
+        res, _ = self.resultado(actual, paquete(20000))
+        c = por_nombre(res["actual"])
+        self.assertEqual(c["Vales"]["exento_anual"], 18250)
+        self.assertEqual(c["Ayuda deportiva"]["exento_anual"], 18250)
+
+    def test_la_base_equivalente_cuenta_el_tope(self):
+        # Actual: 25,000 al mes = 300,000; ISR 50,000; neto 250,000. Oferta: B + vales de 60,000 al año; con 12B de
+        # 219,000 o más solo quedan exentos 36,500: gravado 12B + 23,500; ISR 2.4B - 5,300; neto 9.6B + 65,300 =
+        # 250,000 → B = 19,239.583..., redondeada hacia arriba al centavo
+        res, _ = self.resultado(paquete(25000), paquete(18000, con_concepto("Vales", 5000, "vales_despensa")))
+        self.assertEqual(res["base_equivalente"], 19239.59)
+
+    def test_el_reembolso_medico_y_el_fondo_de_ahorro_no_entran_en_el_tope(self):
+        # Sueldo 300,000 + reembolso 60,000 + fondo 12,000, todo sobre 255,500 y todo exento: gravado 300,000;
+        # ISR 10,000 + 0.2 x 200,000 = 50,000; neto 372,000 - 50,000
+        actual = paquete(25000, con_concepto("Reembolso médico", 5000, "reembolso_medico"),
+                         con_concepto("Fondo de ahorro", 1000, "fondo_ahorro"))
+        res, _ = self.resultado(actual, paquete(25000))
+        self.assertEqual(res["actual"]["exento_anual"], 72000)
+        self.assertEqual(res["actual"]["neto_anual"], 322000)
+
+
+class CuotaObreraDelImss(CopiaFicticia):
+    def setUp(self):
+        super().setUp()
+        self.tabla(TABLA_CON_IMSS)
+
+    def test_el_neto_descuenta_la_cuota_obrera(self):
+        # 6,000 al mes: 200 al día de salario base de cotización, bajo 3 UMA: 365 x 200 x 2 % = 1,460.
+        # Gravado 72,000; ISR 7,200 (sin subsidio: el mes pasa de 5,000); neto 72,000 - 7,200 - 1,460
+        res, resumen = self.resultado(paquete(6000), paquete(6000))
+        self.assertEqual(res["actual"]["sbc_diario"], 200)
+        self.assertEqual(res["actual"]["imss_obrero_anual"], 1460)
+        self.assertEqual(res["actual"]["neto_anual"], 63340)
+        self.assertIn("IMSS", resumen)
+        self.assertIn("$1,460.00", resumen)
+
+    def test_el_salario_base_de_cotizacion_se_integra_desde_los_conceptos(self):
+        # Al día: sueldo 15,000 / 30 = 500; aguinaldo 3,650 / 365 = 10; prima vacacional 1,825 / 365 = 5; vales
+        # 2,400 / 30 = 80, de los que integran los 40 que pasan del 40 % de la UMA diaria; PTU y fondo de ahorro no
+        # integran. 555 al día: 365 x (2 % de 555 + 1 % de 255) = 365 x 13.65
+        actual = paquete(15000, con_concepto("Aguinaldo", 3650, "aguinaldo", "anual"),
+                         con_concepto("Prima vacacional", 1825, "prima_vacacional", "anual"),
+                         con_concepto("Vales", 2400, "vales_despensa"), con_concepto("PTU", 7300, "ptu", "anual"),
+                         con_concepto("Fondo de ahorro", 1000, "fondo_ahorro"))
+        res, _ = self.resultado(actual, paquete(15000))
+        c = por_nombre(res["actual"])
+        self.assertEqual(c["Vales"]["sbc_diario"], 40)
+        self.assertEqual(c["PTU"]["sbc_diario"], 0)
+        self.assertEqual(c["Fondo de ahorro"]["sbc_diario"], 0)
+        self.assertEqual(res["actual"]["sbc_diario"], 555)
+        self.assertEqual(res["actual"]["imss_obrero_anual"], 4982.25)
+
+    def test_el_salario_base_de_cotizacion_llega_hasta_su_tope(self):
+        # 90,000 / 30 = 3,000 al día, topado en 2,500: 365 x (50 + 22)
+        res, _ = self.resultado(paquete(90000), paquete(6000))
+        self.assertEqual(res["actual"]["sbc_diario"], 2500)
+        self.assertEqual(res["actual"]["imss_obrero_anual"], 26280)
+
+    def test_la_base_equivalente_cuenta_la_cuota_obrera(self):
+        # Actual: 6,000 al mes, neto 63,340. Oferta sin subsidio: 12B - 1.2B - 365 x 2 % x B / 30 = 63,340 → B = 6,000.
+        # Con subsidio (hasta 5,000) el neto no pasa de 53,983
+        res, _ = self.resultado(paquete(6000), paquete(1000))
+        self.assertEqual(res["base_equivalente"], 6000)
 
 
 class AñoDeLaTablaFiscal(CopiaFicticia):
@@ -330,10 +554,10 @@ class TablaFiscal(unittest.TestCase):
         self.assertTexto(self.tabla["fuente"])
 
     def test_cada_seccion_cita_su_fuente_oficial(self):
-        for seccion in ("uma", "isr_anual", "subsidio_empleo"):
+        for seccion in ("uma", "isr_anual", "subsidio_empleo", "tope_prevision_social"):
             with self.subTest(seccion):
                 self.assertTexto(self.tabla[seccion]["fuente"])
-                self.assertRegex(self.tabla[seccion]["url"], r"^https://www\.inegi\.org\.mx/|^https://dof\.gob\.mx/")
+                self.assertRegex(self.tabla[seccion]["url"], FUENTES_OFICIALES)
 
     def test_la_uma_trae_sus_tres_valores(self):
         for campo in ("diaria", "mensual", "anual"):
@@ -357,6 +581,40 @@ class TablaFiscal(unittest.TestCase):
         for t in tramos:
             self.assertGreater(t["porcentaje"], 0)
             self.assertLess(t["porcentaje"], 100)
+
+    def test_trae_los_conceptos_fiscales_de_la_lista_con_su_regla_y_su_fuente(self):
+        conceptos = self.tabla["conceptos"]
+        self.assertLessEqual({"sueldo", "aguinaldo", "prima_vacacional", "ptu", "vales_despensa", "fondo_ahorro",
+                              "prevision_social", "reembolso_medico"}, set(conceptos))
+        for nombre, c in conceptos.items():
+            with self.subTest(nombre):
+                self.assertEqual(set(c), {"exento_isr", "tope_prevision_social", "sbc", "fuente"})
+                self.assertTexto(c["fuente"])
+                self.assertIsInstance(c["tope_prevision_social"], bool)
+
+    def test_los_conceptos_de_04_son_los_del_archivo_fiscal(self):
+        modulo = (RAIZ / "04_PREFERENCIAS_LABORALES.md").read_text(encoding="utf-8")
+        tabla = modulo.split("**Conceptos fiscales:**", 1)[1].split("\n\n", 2)[1]
+        documentados = re.findall(r"^\| `(\w+)` \|", tabla, re.M)
+        self.assertEqual(documentados, list(self.tabla["conceptos"]))
+
+    def test_el_tope_de_prevision_social_y_las_cuotas_obreras_citan_su_fuente(self):
+        tope = self.tabla["tope_prevision_social"]
+        self.assertNumero(tope["veces_uma_anual"])
+        self.assertNumero(tope["minimo_uma_anual"])
+        imss = self.tabla["imss_obrero"]
+        self.assertTexto(imss["fuente"])
+        self.assertRegex(imss["url"], FUENTES_OFICIALES)
+        self.assertNumero(imss["tope_sbc_uma_diarias"])
+        self.assertEqual((imss["dias_por_mes"], imss["dias_del_año"]), (30, 365))
+        self.assertGreaterEqual(len(imss["cuotas"]), 4)
+        for cuota in imss["cuotas"]:
+            with self.subTest(cuota.get("rama")):
+                self.assertLessEqual(set(cuota), {"rama", "porcentaje", "sobre_excedente_uma_diarias", "fuente"})
+                self.assertTexto(cuota["rama"])
+                self.assertTexto(cuota["fuente"])
+                self.assertNumero(cuota["porcentaje"])
+                self.assertLess(cuota["porcentaje"], 5)
 
     def test_el_subsidio_trae_su_porcentaje_y_su_limite(self):
         s = self.tabla["subsidio_empleo"]
