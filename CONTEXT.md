@@ -216,6 +216,10 @@ _Avoid_: escenario esperado, mejor caso
 Lo que el titular deja de recibir porque una oferta no cumple la ley: las prestaciones de ley que no da, las aportaciones patronales a sus cuentas de retiro y vivienda y el servicio médico del IMSS. Pasa con la nómina mixta (una parte del pago fuera de nómina) y con los honorarios que en la práctica son un empleo. Se informa junto a los totales, sin restarse de ellos.
 _Avoid_: costo de oportunidad, pérdida, prestaciones faltantes
 
+**Nómina mixta**:
+Una oferta o un paquete que paga una parte del sueldo por nómina y otra fuera de ella, sin ISR ni cuotas del IMSS. La parte fuera de nómina llega completa al neto, y lo que no se reporta entra en el valor perdido.
+_Avoid_: pago en efectivo, esquema mixto, sueldo por fuera
+
 **Base equivalente**:
 El sueldo base mensual bruto que tendría que tener una oferta, con sus demás componentes iguales, para que su total neto iguale al del paquete actual.
 _Avoid_: sueldo equivalente, contraoferta

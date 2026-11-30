@@ -1,6 +1,6 @@
 # 04 — Preferencias laborales
 
-**Versión:** 1.8 — 2026-11-30 — Paquete actual (PREF-PAQUETE): tipo de componente `seguro`, que se compara por su cobertura (suma asegurada, deducible, coaseguro y a quiénes cubre) y, si solo un lado lo tiene, con una cotización privada.
+**Versión:** 1.9 — 2026-11-30 — Paquete actual (PREF-PAQUETE): campo `fuera_de_nomina` para la parte del sueldo que se paga fuera de nómina, que la calculadora cuenta sin ISR ni IMSS y con su valor perdido.
 **Estado:** plantilla sin llenar. Lo llena el paso 4 de `/configurar` (Preferencias) con las respuestas del titular; el bloque de PREF-UBICACION no trae valores.
 
 ## PREF-USO — Interpretación
@@ -330,6 +330,7 @@ La compensación completa que recibe hoy el titular, componente por componente. 
 | `moneda` | `"MXN"` |
 | `fuente` | La declaración del titular, `PREF-U##` (PREF-FUENTES), con el recibo de nómina si lo dio |
 | `duracion` | Solo en un temporal: cuánto dura, con las palabras del titular, como «12 meses» o «al firmar» |
+| `fuera_de_nomina` | Opcional, solo en un `efectivo` con concepto `sueldo` que no es el sueldo base: `true` si la empresa lo paga fuera de nómina (nómina mixta). La calculadora lo cuenta completo, sin ISR, sin cuota del IMSS y sin sumarlo al salario base de cotización, y calcula lo que el titular deja de recibir por eso (valor perdido, 08/EVAL-OFERTA). No va en los paquetes objetivo y mínimo |
 | `cuenta` | Opcional: cuánto cuenta, si no es su valor por defecto. Un objeto con `porcentaje` (de 0 a 100), `motivo` y `fuente`, que cita la declaración del titular (`PREF-U##`). Un temporal y un descuento no lo llevan |
 
 **Tipos de componente:** el tipo decide cuánto cuenta por defecto y en qué escenario entra. El escenario conservador cuenta los variables en 0; el de referencia, en su monto típico (08/EVAL-OFERTA). «Cuánto cuenta» es la parte del monto, de 0 a 100 %, que el titular de verdad recibe o usa, y es la que suma al neto. El ISR y la cuota del IMSS se calculan sobre lo que paga la empresa: en un reembolso, solo la parte que se usa; en los demás tipos, el monto completo, aunque el titular le dé menos valor.

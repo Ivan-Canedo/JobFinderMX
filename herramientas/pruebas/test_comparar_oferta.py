@@ -67,6 +67,18 @@ TABLA_FISCAL = {
                          "aguinaldo_dias": 0, "prima_vacacional_porcentaje": 0, "vacaciones": [
                              {"desde_año": 1, "dias": 12}, {"desde_año": 2, "dias": 14},
                              {"desde_año": 3, "dias": 16}, {"desde_año": 6, "dias": 22}]},
+    # Aportaciones patronales ficticias, solo para el valor perdido: retiro 2 %, vivienda 5 % y cesantía y vejez del
+    # 3 % hasta un salario mínimo (200 al día), del 4 % hasta 3 UMA diarias (300) y del 6 % después, sobre todo el
+    # salario base de cotización
+    "aportaciones_patronales": {
+        "fuente": "Ficticia", "url": "https://example.com/patronales",
+        "salario_minimo": {"fuente": "Ficticia", "url": "https://example.com/sm", "diario": 200},
+        "ramas": [
+            {"rama": "Retiro", "porcentaje": 2, "fuente": "Ficticia"},
+            {"rama": "Cesantía en edad avanzada y vejez", "fuente": "Ficticia", "por_salario": [
+                {"hasta_salarios_minimos": 1, "porcentaje": 3}, {"hasta_uma_diarias": 3, "porcentaje": 4},
+                {"hasta_uma_diarias": None, "porcentaje": 6}]},
+            {"rama": "Vivienda", "porcentaje": 5, "fuente": "Ficticia"}]},
 }
 
 # Cuotas obreras ficticias: 2 % del salario base de cotización y 1 % de lo que pasa de 3 UMA diarias (300); el salario
@@ -113,9 +125,9 @@ def un_actual(base, *otros):
     return paquete(base, *otros, de_ley("aguinaldo"), de_ley("prima_vacacional"), antiguedad_años=1)
 
 
-def una_oferta(base, *otros):
+def una_oferta(base, *otros, **claves):
     """Una oferta sin nada por preguntar: el aguinaldo y la prima vacacional confirmados de ley y sin descuentos."""
-    return paquete(base, *otros, de_ley("aguinaldo"), de_ley("prima_vacacional"), sin_descuentos=True)
+    return paquete(base, *otros, de_ley("aguinaldo"), de_ley("prima_vacacional"), sin_descuentos=True, **claves)
 
 
 def textos(pendientes):
@@ -1144,6 +1156,176 @@ class Seguros(CopiaFicticia):
                                  "PREF-MINIMO", SGMM)
 
 
+def fuera_de_nomina(nombre, monto, periodicidad="mensual"):
+    return {**componente(nombre, monto, periodicidad), "fuera_de_nomina": True}
+
+
+def ramas(valor_perdido):
+    return {a["rama"]: a["monto_anual"] for a in valor_perdido["aportaciones_patronales"]}
+
+
+class ValorPerdido(CopiaFicticia):
+    """Con TABLA_CON_LEY: aguinaldo de 15 días y prima vacacional del 25 %, sin cuotas obreras salvo que se diga."""
+
+    def setUp(self):
+        super().setUp()
+        self.tabla(TABLA_CON_LEY)
+
+    def test_una_oferta_cumplida_no_tiene_valor_perdido(self):
+        res, resumen = self.resultado(un_actual(30000), una_oferta(30000))
+        self.assertEqual(res["valor_perdido"], {"actual": None, "oferta": None})
+        self.assertNotIn("valor perdido", resumen.lower())
+
+    def test_una_prestacion_de_ley_que_la_oferta_no_da(self):
+        # Sin aguinaldo: 360,000 + 3,000 de prima (1,500 exentos); gravado 361,500; ISR 10,000 + 0.2 x 261,500 =
+        # 62,300; neto 300,700. Perdido: el aguinaldo de ley, 15,000, y el 13 % patronal (2 + 6 + 5) de lo que
+        # integraría al salario base de cotización, 15,000 / 365 al día: 1,950 al año
+        oferta = paquete(30000, de_ley("prima_vacacional"), no_da_de_ley=["aguinaldo"], sin_descuentos=True)
+        res, resumen = self.resultado(un_actual(30000), oferta)
+        self.assertEqual(res["oferta"]["conservador"]["neto_anual"], 300700)
+        self.assertFalse(any(c["concepto"] == "aguinaldo" for c in res["oferta"]["componentes"]))
+        vp = res["valor_perdido"]["oferta"]
+        self.assertEqual([(p["concepto"], p["monto_anual"]) for p in vp["prestaciones_de_ley"]],
+                         [("aguinaldo", 15000)])
+        self.assertEqual(ramas(vp), {"Retiro": 300, "Cesantía en edad avanzada y vejez": 900, "Vivienda": 750})
+        self.assertIsNone(vp["servicio_medico"])
+        self.assertEqual(vp["total_anual"], 16950)
+        self.assertEqual(res["por_preguntar"], [])
+        linea = next(l for l in resumen.splitlines() if l.startswith("Oferta, valor perdido"))
+        self.assertIn("$16,950.00", linea)
+        self.assertIn("no se resta", linea)
+
+    def test_nomina_mixta(self):
+        # En nómina, 6,000 al mes (200 al día, un salario mínimo) con aguinaldo de 3,000 y prima de 600, exentos:
+        # gravado 72,000, ISR 7,200. Fuera de nómina, 24,000 al mes, sin ISR ni IMSS: neto 68,400 + 288,000
+        oferta = una_oferta(6000, fuera_de_nomina("Complemento", 24000))
+        res, resumen = self.resultado(un_actual(30000), oferta)
+        e = res["oferta"]["conservador"]
+        self.assertEqual((e["isr_anual"], e["fuera_de_nomina_anual"], e["neto_anual"]), (7200, 288000, 356400))
+        self.assertEqual(e["bruto_anual"], 363600)
+        # El salario base de cotización solo integra la nómina: 200 + 3,600 / 365
+        self.assertEqual(e["sbc_diario"], round(200 + 3600 / 365, 2))
+        vp = res["valor_perdido"]["oferta"]
+        # Lo de ley sobre la parte fuera de nómina: 15 días de 800 y el 25 % de 12 días de 800
+        self.assertEqual([(p["concepto"], p["monto_anual"]) for p in vp["prestaciones_de_ley"]],
+                         [("aguinaldo", 12000), ("prima_vacacional", 2400)])
+        # Lo legal integraría 1,000 al día + 18,000 / 365 (383,000 al año, cesantía al 6 %); lo reportado, 76,600 al
+        # año (cesantía al 4 %, porque pasa del salario mínimo). Faltan 2 % de 306,400; 6 % de 383,000 menos 4 % de
+        # 76,600; y 5 % de 306,400
+        self.assertEqual(ramas(vp), {"Retiro": 6128, "Cesantía en edad avanzada y vejez": 19916, "Vivienda": 15320})
+        self.assertEqual(vp["total_anual"], 14400 + 41364)
+        aviso = next(a for a in res["avisos"] if "fuera de nómina" in a)
+        for palabra in ("ilegal", "pensión", "incapacidades", "crédito de vivienda", "liquidación"):
+            self.assertIn(palabra, aviso)
+        self.assertIn(aviso, resumen)
+
+    def test_fuera_de_nomina_no_paga_cuota_obrera_ni_integra(self):
+        self.tabla({**TABLA_CON_LEY, "imss_obrero": TABLA_CON_IMSS["imss_obrero"]})
+        solo_nomina, _ = self.resultado(un_actual(30000), una_oferta(6000))
+        mixta, _ = self.resultado(un_actual(30000), una_oferta(6000, fuera_de_nomina("Complemento", 24000)))
+        for total in ("isr_anual", "imss_obrero_anual", "sbc_diario"):
+            self.assertEqual(mixta["oferta"]["conservador"][total], solo_nomina["oferta"]["conservador"][total])
+        self.assertGreater(mixta["oferta"]["conservador"]["imss_obrero_anual"], 0)
+        self.assertEqual(mixta["oferta"]["conservador"]["neto_anual"],
+                         solo_nomina["oferta"]["conservador"]["neto_anual"] + 288000)
+
+    def test_honorarios_que_son_un_empleo(self):
+        # ISR como sueldo sobre 360,000: 62,000; sin cuota obrera ni prestaciones de ley: neto 298,000. Perdido: el
+        # aguinaldo (15,000) y la prima (3,000) de ley y el 13 % patronal de 383,000 al año, sin tope
+        self.tabla({**TABLA_CON_LEY, "imss_obrero": TABLA_CON_IMSS["imss_obrero"]})
+        oferta = paquete(30000, honorarios_como_empleo=True, sin_descuentos=True)
+        res, resumen = self.resultado(un_actual(30000), oferta, codigo=1)
+        e = res["oferta"]["conservador"]
+        self.assertEqual((e["isr_anual"], e["imss_obrero_anual"], e["sbc_diario"], e["neto_anual"]),
+                         (62000, 0, 0, 298000))
+        self.assertEqual([c["nombre"] for c in res["oferta"]["componentes"]], ["Sueldo base"])
+        vp = res["valor_perdido"]["oferta"]
+        self.assertEqual([(p["concepto"], p["monto_anual"]) for p in vp["prestaciones_de_ley"]],
+                         [("aguinaldo", 15000), ("prima_vacacional", 3000)])
+        self.assertEqual(ramas(vp), {"Retiro": 7660, "Cesantía en edad avanzada y vejez": 22980, "Vivienda": 19150})
+        self.assertEqual(vp["servicio_medico"], {"monto_anual": None, "cotizacion": None})
+        self.assertIsNone(vp["total_anual"])
+        self.assertEqual(res["por_preguntar"], [])
+        self.assertEqual(len(res["por_decidir"]), 1)
+        self.assertIn("servicio médico del IMSS", res["por_decidir"][0]["texto"])
+        self.assertTrue(res["por_decidir"][0]["cambia_resultado"])
+        self.assertTrue(any("honorarios" in a for a in res["avisos"]))
+        self.assertIn("servicio médico del IMSS pendiente", resumen)
+
+    def test_honorarios_sin_subsidio_para_el_empleo(self):
+        # 4,000 al mes: como sueldo, ISR 4,800 menos 1,200 de subsidio; por honorarios, sin subsidio (el decreto lo da
+        # a los sueldos, LISR art. 94, primer párrafo y fr. I)
+        sueldo, _ = self.resultado(un_actual(4000), una_oferta(4000))
+        self.assertEqual(sueldo["oferta"]["conservador"]["isr_anual"], 3600)
+        res, _ = self.resultado(un_actual(4000), paquete(4000, honorarios_como_empleo=True, sin_descuentos=True),
+                                codigo=1)
+        e = res["oferta"]["conservador"]
+        self.assertEqual((e["subsidio_anual"], e["isr_anual"]), (0, 4800))
+
+    def test_honorarios_con_la_cotizacion_del_servicio_medico(self):
+        oferta = paquete(30000, honorarios_como_empleo=True, sin_descuentos=True,
+                         cotizacion_servicio_medico=cotizacion(12000, "Cotización sintética de un servicio médico"))
+        res, _ = self.resultado(un_actual(30000), oferta)
+        vp = res["valor_perdido"]["oferta"]
+        self.assertEqual(vp["servicio_medico"]["monto_anual"], 12000)
+        self.assertEqual(vp["total_anual"], 18000 + 49790 + 12000)
+        self.assertEqual(res["oferta"]["conservador"]["neto_anual"], 298000)
+
+    def test_el_valor_perdido_no_se_resta_de_ningun_total_ni_de_la_base_equivalente(self):
+        sin, _ = self.resultado(un_actual(30000), paquete(30000, de_ley("prima_vacacional"), sin_descuentos=True,
+                                                          no_da_de_ley=["aguinaldo"]))
+        self.assertEqual(sin["oferta"]["conservador"]["neto_anual"], 300700)
+        # Con la base equivalente, el neto de la misma oferta iguala al actual: el valor perdido no se le resta. La
+        # base es el primer centavo que lo alcanza, y un centavo al mes mueve el neto anual unos 10 centavos
+        con, _ = self.resultado(un_actual(30000), paquete(sin["base_equivalente"], de_ley("prima_vacacional"),
+                                                          sin_descuentos=True, no_da_de_ley=["aguinaldo"]))
+        self.assertAlmostEqual(con["oferta"]["conservador"]["neto_anual"],
+                               sin["actual"]["conservador"]["neto_anual"], delta=0.15)
+
+    def test_el_paquete_actual_puede_tener_una_parte_fuera_de_nomina(self):
+        actual = paquete(6000, de_ley("aguinaldo"), de_ley("prima_vacacional"),
+                         fuera_de_nomina("Complemento", 24000), antiguedad_años=1)
+        res, _ = self.resultado(actual, una_oferta(30000))
+        self.assertEqual(res["actual"]["conservador"]["neto_anual"], 356400)
+        self.assertEqual(res["valor_perdido"]["actual"]["total_anual"], 14400 + 41364)
+        self.assertIsNone(res["valor_perdido"]["oferta"])
+        self.assertTrue(any("paquete actual" in a and "fuera de nómina" in a for a in res["avisos"]))
+
+    def test_reglas(self):
+        base_fuera = paquete(10000)
+        base_fuera["componentes"][0]["fuera_de_nomina"] = True
+        casos = {
+            "fuera de nómina en una especie": una_oferta(10000, de_tipo("Comedor", "especie", 500,
+                                                                          fuera_de_nomina=True)),
+            "fuera de nómina en el sueldo base": {**base_fuera, "sin_descuentos": True},
+            "fuera de nómina que no es true": una_oferta(10000, {**componente("Extra", 500), "fuera_de_nomina": False}),
+            "fuera de nómina con otro concepto": una_oferta(10000, {**con_concepto("Vales", 500, "vales_despensa"),
+                                                                     "fuera_de_nomina": True}),
+            "no da de ley vacío": una_oferta(10000, no_da_de_ley=[]),
+            "no da de ley de otro concepto": paquete(10000, no_da_de_ley=["vacaciones"]),
+            "no da de ley repetido": paquete(10000, no_da_de_ley=["aguinaldo", "aguinaldo"]),
+            "no da de ley lo que trae": una_oferta(10000, no_da_de_ley=["aguinaldo"]),
+            "honorarios que no es true": paquete(10000, honorarios_como_empleo=False),
+            "honorarios con de ley": una_oferta(10000, honorarios_como_empleo=True),
+            "honorarios con no da de ley": paquete(10000, honorarios_como_empleo=True, no_da_de_ley=["aguinaldo"]),
+            "honorarios con fuera de nómina": paquete(10000, fuera_de_nomina("Extra", 500),
+                                                      honorarios_como_empleo=True),
+            "cotización del servicio médico sin honorarios": una_oferta(10000,
+                                                                        cotizacion_servicio_medico=cotizacion(1)),
+            "cotización del servicio médico mal formada": paquete(10000, honorarios_como_empleo=True,
+                                                                  cotizacion_servicio_medico={"monto_anual": 1}),
+        }
+        for caso, oferta in casos.items():
+            with self.subTest(caso):
+                self.assertNoCalcula(self.correr(un_actual(10000), oferta), "oferta")
+        self.assertNoCalcula(self.correr(paquete(10000, no_da_de_ley=["aguinaldo"]), una_oferta(10000)),
+                             "PREF-PAQUETE")
+        for seccion, clave in (("PREF-OBJETIVO", "objetivo"), ("PREF-MINIMO", "minimo")):
+            with self.subTest(seccion):
+                self.assertNoCalcula(self.correr(un_actual(10000), una_oferta(10000),
+                                                 **{clave: paquete(10000, fuera_de_nomina("Extra", 500))}), seccion)
+
+
 class ReglasDeLosPaquetes(CopiaFicticia):
     def test_reglas_del_objetivo_y_del_minimo(self):
         casos = {
@@ -1310,6 +1492,34 @@ class TablaFiscal(unittest.TestCase):
                 self.assertEqual(set(v), {"desde_año", "dias"})
                 self.assertGreater(v["desde_año"], anterior["desde_año"])
                 self.assertGreater(v["dias"], anterior["dias"])
+
+    def test_las_aportaciones_patronales_citan_su_fuente_y_traen_sus_ramas(self):
+        p = self.tabla["aportaciones_patronales"]
+        self.assertTexto(p["fuente"])
+        self.assertRegex(p["url"], FUENTES_OFICIALES)
+        self.assertTexto(p["salario_minimo"]["fuente"])
+        self.assertRegex(p["salario_minimo"]["url"], FUENTES_OFICIALES)
+        self.assertNumero(p["salario_minimo"]["diario"])
+        self.assertEqual([r["rama"] for r in p["ramas"]],
+                         ["Retiro", "Cesantía en edad avanzada y vejez", "Vivienda"])
+        for r in p["ramas"]:
+            with self.subTest(r["rama"]):
+                self.assertTexto(r["fuente"])
+                if "porcentaje" in r:
+                    self.assertEqual(set(r), {"rama", "porcentaje", "fuente"})
+                    self.assertNumero(r["porcentaje"])
+                    continue
+                self.assertEqual(set(r), {"rama", "por_salario", "fuente"})
+                filas = r["por_salario"]
+                self.assertEqual(set(filas[0]), {"hasta_salarios_minimos", "porcentaje"})
+                self.assertEqual(filas[0]["hasta_salarios_minimos"], 1)
+                self.assertIsNone(filas[-1]["hasta_uma_diarias"])
+                topes = [f["hasta_uma_diarias"] for f in filas[1:-1]]
+                self.assertEqual(topes, sorted(topes))
+                for anterior, f in zip(filas, filas[1:]):
+                    self.assertEqual(set(f), {"hasta_uma_diarias", "porcentaje"})
+                    self.assertGreater(f["porcentaje"], anterior["porcentaje"])
+                    self.assertLess(f["porcentaje"], 15)
 
     def test_el_subsidio_trae_su_porcentaje_y_su_limite(self):
         s = self.tabla["subsidio_empleo"]

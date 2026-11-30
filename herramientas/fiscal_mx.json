@@ -158,5 +158,42 @@
    {"desde_año": 46, "dias": 38}
   ],
   "nota": "Cada fila vale desde ese año de servicios cumplido hasta la siguiente; después de la última, la ley sigue sumando dos días cada cinco años. La calculadora no cuenta la parte proporcional de quien no ha cumplido un año: el primer año usa la primera fila."
+ },
+ "aportaciones_patronales": {
+  "fuente": "LSS (texto vigente, última reforma DOF 15-01-2026), art. 168, fr. I (retiro: 2 % del salario base de cotización, a cargo del patrón) y fr. II, inciso a) (cesantía en edad avanzada y vejez: la cuota patronal de la fila del salario base de cotización del trabajador, sobre todo su salario base de cotización), aplicada de forma gradual por el transitorio Segundo del decreto del DOF 16-12-2020 (columna de 2026); Ley del INFONAVIT (texto vigente, última reforma DOF 21-02-2025), art. 29, fr. II (vivienda: 5 % del salario, con la base y el límite superior de la LSS, 25 UMA diarias del art. 28); los salarios mínimos que nombran las leyes como límite superior son UMA (transitorio Tercero del decreto de desindexación del salario mínimo, DOF 27-01-2016)",
+  "url": "https://www.diputados.gob.mx/LeyesBiblio/pdf/LSS.pdf",
+  "salario_minimo": {
+   "fuente": "Resolución del H. Consejo de Representantes de la Comisión Nacional de los Salarios Mínimos que fija los salarios mínimos generales y profesionales vigentes a partir del 1 de enero de 2026, DOF 09-12-2025: $315.04 diarios en el área general",
+   "url": "https://dof.gob.mx/nota_detalle.php?codigo=5775534&fecha=09/12/2025",
+   "diario": 315.04,
+   "nota": "En la Zona Libre de la Frontera Norte el salario mínimo es de $440.87 diarios; la calculadora usa el del área general, que solo decide la primera fila de cesantía y vejez."
+  },
+  "ramas": [
+   {
+    "rama": "Retiro",
+    "porcentaje": 2,
+    "fuente": "LSS, art. 168, fr. I"
+   },
+   {
+    "rama": "Cesantía en edad avanzada y vejez",
+    "fuente": "LSS, art. 168, fr. II, inciso a), con la columna de 2026 de la tabla del transitorio Segundo del decreto del DOF 16-12-2020: 1.0 SM, 3.150 %; 1.01 SM a 1.50 UMA, 3.676 %; 1.51 a 2.00 UMA, 4.851 %; 2.01 a 2.50 UMA, 5.556 %; 2.51 a 3.00 UMA, 6.026 %; 3.01 a 3.50 UMA, 6.361 %; 3.51 a 4.00 UMA, 6.613 %; 4.01 UMA en adelante, 7.513 %",
+    "por_salario": [
+     {"hasta_salarios_minimos": 1, "porcentaje": 3.15},
+     {"hasta_uma_diarias": 1.5, "porcentaje": 3.676},
+     {"hasta_uma_diarias": 2.0, "porcentaje": 4.851},
+     {"hasta_uma_diarias": 2.5, "porcentaje": 5.556},
+     {"hasta_uma_diarias": 3.0, "porcentaje": 6.026},
+     {"hasta_uma_diarias": 3.5, "porcentaje": 6.361},
+     {"hasta_uma_diarias": 4.0, "porcentaje": 6.613},
+     {"hasta_uma_diarias": null, "porcentaje": 7.513}
+    ]
+   },
+   {
+    "rama": "Vivienda",
+    "porcentaje": 5,
+    "fuente": "Ley del INFONAVIT, art. 29, fr. II: aportación del cinco por ciento sobre el salario, con la base y el límite superior de la LSS"
+   }
+  ],
+  "nota": "Solo sirven para el valor perdido: no entran en ningún total. Cada fila de cesantía y vejez vale hasta su tope; un salario base de cotización entre dos topes, como 1.505 UMA, toma la fila siguiente. No se modelan la cuota social del Gobierno Federal ni las demás cuotas patronales del IMSS."
  }
 }
