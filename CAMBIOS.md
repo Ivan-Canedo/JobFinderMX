@@ -2,6 +2,23 @@
 
 Qué trae cada versión de la plantilla y qué hace `/actualizar` en la copia al llegar a ella. Lo escribe el mantenedor (`CONTRIBUTING.md`, «Versión de la plantilla»); en la copia no se edita.
 
+## v3.2 — 2026-11-30
+
+### Qué cambió
+
+- Cuando una empresa te haga una oferta, pide «compara esta oferta»: la calculadora de ofertas (`herramientas/comparar_oferta.py`) la compara en neto, con el ISR y la cuota del IMSS calculados, contra lo que recibes hoy y contra tus paquetes objetivo y mínimo. Te dice cuánto ganarías de más o de menos y el sueldo base que necesitaría la oferta para igualar tu paquete actual o alcanzar tu objetivo.
+- Cada pago o prestación cuenta según su tipo: vales y fondo de ahorro con su parte exenta, bonos variables en dos escenarios (sin bono y con el bono típico), un bono de firma aparte, reembolsos solo en la parte que de verdad usarías y las prestaciones de ley en su mínimo si la oferta no las menciona.
+- Los seguros, como el de gastos médicos mayores, se comparan por su cobertura, uno junto al otro; las acciones, por lo que maduraría en un año típico, sin proyecciones.
+- Si la oferta no cumple la ley (sueldo fuera de nómina, honorarios que son un empleo, prestaciones de ley que no da), te dice cuánto dejarías de recibir.
+- Una oferta por servicios profesionales, con factura, se compara como trabajo independiente, y si vives fuera de México la comparación se hace en bruto, sin impuestos de México.
+- `/configurar` te pide, en lugar de un sueldo objetivo y uno mínimo, tus paquetes: el sueldo base bruto mensual más las prestaciones que quieres o sin las que no aceptas. Y te ofrece anotar lo que recibes hoy, o dejarlo para cuando llegue una oferta.
+- Los datos fiscales de México, como la tarifa del ISR, la UMA y las cuotas del IMSS, son los de 2026, en `herramientas/fiscal_mx.json`.
+
+### En la copia
+
+1. **Paquetes objetivo y mínimo (con el titular):** si 04 está «Configurado», sus bloques de PREF-OBJETIVO y PREF-MINIMO llegan sin llenar, y la calculadora no compara hasta que se llenen. Lee el Objetivo, el Mínimo y la Base que tenía la tabla de PREF-COMPENSACION de la copia antes de la fusión (`git show HEAD:04_PREFERENCIAS_LABORALES.md`) y haz con el titular los subpuntos 2 a 4 del punto 5 del paso 4 de `/configurar` («Compensación», `.claude/skills/configurar/paso-4-preferencias.md`), mostrándole lo que había declarado como punto de partida. No conviertas tú esos montos: si eran netos, anuales o con bonos incluidos, pídele el sueldo base bruto mensual, como dice ese punto, y pregúntale qué prestaciones quiere y sin cuáles no acepta. Cada respuesta es un `PREF-U##`. Retoma el paso 4 (Preferencias) en la fila de 04 de ESTADO hasta llenar los dos bloques; luego la fila vuelve a su siguiente paso.
+2. **Paquete actual (con el titular, opcional):** en la misma conversación, haz el subpunto 5 de ese punto: en una línea, ofrécele anotar ahora lo que recibe hoy o dejarlo para cuando llegue una oferta. Si lo deja, la sección PREF-PAQUETE queda «pendiente», con su `PREF-P##`, y se llena la primera vez que pida comparar una oferta (08/EVAL-OFERTA).
+
 ## v3.1 — 2026-11-26
 
 ### Qué cambió
