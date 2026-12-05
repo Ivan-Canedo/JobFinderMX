@@ -2769,6 +2769,346 @@ class ExploracionDeTerminos(ConOccFalso):
                 self.assertEqual(r.stdout, "")
 
 
+# --- Bolsas por navegador (ADR 0017) ---------------------------------------------------------------------------------
+
+# Corre buscar.py con la red saboteada: abrir una conexión o resolver un nombre lanza RedProhibida, una BaseException
+# que ningún «except» del script atrapa, así que una sola petición termina el proceso con su traceback.
+SIN_RED = r"""
+import runpy, socket, sys
+class RedProhibida(BaseException):
+    pass
+def prohibida(*argumentos, **opciones):
+    raise RedProhibida(f"petición de red: {argumentos!r}")
+socket.socket.connect = socket.socket.connect_ex = prohibida
+socket.create_connection = socket.getaddrinfo = prohibida
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+BOLSA_FICTICIA = "https://bolsa.example"
+SIN_TOTAL = object()
+
+
+def tarjeta_nav(jid, titulo, ubicacion, **campos):
+    """Una tarjeta del listado como la escribe el agente en el archivo de extracción."""
+    return {"id": jid, "titulo": titulo, "empresa": "Empresa confidencial", "ubicacion": ubicacion,
+            "sueldo": "Sueldo no mostrado", "fecha": "", "fecha_literal": "Hace 2 días",
+            "url": f"{BOLSA_FICTICIA}/vacante/{jid}", **campos}
+
+
+def listado_nav(termino, lugar, *tarjetas, remoto=False, total=None, corte=None, paginas=1):
+    """Un listado del archivo de extracción: un término en un lugar (None: todo el país), con o sin el filtro remoto.
+    total None: el número de tarjetas; SIN_TOTAL: la bolsa no lo publica."""
+    return {"termino": termino, "lugar": lugar, "remoto": remoto, "paginas": paginas,
+            "total": None if total is SIN_TOTAL else len(tarjetas) if total is None else total, "corte": corte,
+            "url": f"{BOLSA_FICTICIA}/buscar?" + urllib.parse.urlencode({"q": termino, "l": lugar or "",
+                                                                        "remoto": int(remoto)}),
+            "tarjetas": list(tarjetas)}
+
+
+class ConExtraccion(CopiaFicticia):
+    """Una copia con la bolsa BOL-01 por navegador, donde buscar.py se corre como proceso, sin red, con el archivo de
+    extracción que escribe la prueba."""
+
+    BOLSA = ficha_bolsa("BOL-01", {"adaptador": "navegador", "pais": "XA"})
+    BLOQUE_04 = preferencias([grupo("XA", ["Estado A"], ["Ciudad A1"])], alcance="cualquiera")
+    TERMINOS = terminos(ROL_01=(["analista de datos"], ["analista de datos"]))
+
+    def setUp(self):
+        super().setUp()
+        self.sesion = pathlib.Path(self._tmp.name + "-sesion")
+        self.sesion.mkdir()
+        self.addCleanup(shutil.rmtree, self.sesion)
+
+    def copia(self, bloque_04=None, bloque_05=None, bolsas=None, empresas=None):
+        self.escribir(modulo_04(bloque_04 or self.BLOQUE_04),
+                      modulo_06(empresas or {}, bolsas or {"BOL-01": self.BOLSA}), modulo_05(bloque_05 or self.TERMINOS))
+
+    def extraccion(self, *listados, **cambios):
+        return {"formato": "extraccion-bolsa", "version": 1, "bolsa_id": "BOL-01", "copia": str(self.dir),
+                "fecha_hora": "2026-12-05 10:30", "listados": list(listados), "detalles": {}, **cambios}
+
+    def archivo(self, contenido):
+        ruta = self.sesion / f"extraccion_{len(list(self.sesion.iterdir()))}.json"
+        ruta.write_text(contenido if isinstance(contenido, str) else json.dumps(contenido, ensure_ascii=False),
+                        encoding="utf-8")
+        return ruta
+
+    def correr_sin_red(self, *argumentos, vigilar=True):
+        """El script de la copia como proceso, con la red saboteada (SIN_RED). vigilar: falla la prueba si el script
+        intentó una petición de red o terminó con un traceback."""
+        r = subprocess.run([sys.executable, "-I", "-B", "-c", SIN_RED, str(self.dir / "herramientas" / "buscar.py"),
+                            *argumentos], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        if vigilar:
+            self.assertNotIn("RedProhibida", r.stderr)
+            self.assertNotIn("Traceback", r.stderr)
+        return r
+
+    def buscar_con(self, extraccion, *argumentos, codigo_esperado=0):
+        """Corre el script con la bolsa BOL-01 y ese archivo de extracción; devuelve su resultado y stderr."""
+        r = self.correr_sin_red("BOL-01", "--extraccion", str(self.archivo(extraccion)), *argumentos)
+        self.assertEqual(r.returncode, codigo_esperado, r.stderr)
+        salida = json.loads(r.stdout)
+        self.assertEqual(salida["empresas"], [])
+        return salida["bolsas"][0], r.stderr
+
+
+class BolsaPorNavegador(ConExtraccion):
+    def test_lee_los_listados_y_entrega_la_salida_de_una_bolsa(self):
+        self.copia()
+        r, errores = self.buscar_con(self.extraccion(
+            listado_nav("analista de datos", None, tarjeta_nav("105", "Analista de datos Sr.", "Ciudad Z, Estado Z"),
+                        remoto=True),
+            listado_nav("analista de datos", "Ciudad A1",
+                        tarjeta_nav("101", "Analista de datos", "Ciudad A1, Estado A", empresa="Empresa Literal",
+                                    sueldo="$20,000 - $25,000 Mensual", fecha="2026-12-01",
+                                    fecha_literal="Hace 4 días"),
+                        tarjeta_nav("102", "Analista Comercial (Datos)", "Ciudad A1, Estado A"),
+                        tarjeta_nav("103", "Ejecutivo de ventas", "Ciudad A1, Estado A"), paginas=2)))
+        self.assertEqual(r["bolsa_id"], "BOL-01")
+        self.assertEqual(r["terminos"], ["analista de datos"])
+        self.assertEqual(r["consultas"], [
+            f"«analista de datos», todo XA, remoto: GET {BOLSA_FICTICIA}/buscar?q=analista+de+datos&l=&remoto=1, 1 "
+            "página (1 únicos de 1)",
+            f"«analista de datos», en ciudad-a1: GET {BOLSA_FICTICIA}/buscar?q=analista+de+datos&l=Ciudad+A1&remoto=0, "
+            "2 páginas (3 únicos de 3)"])
+        self.assertEqual((r["total_reportado"], r["unicos"], r["completa"]), (4, 4, True))
+        self.assertEqual(r["clasificacion_titulos"], {"encajan": 2, "dudosas": 1, "ruido": 1})
+        self.assertEqual(r["rendimiento"], {"analista de datos": {"traidas": 4, "encajan": 2, "dudosas": 1,
+                                                                  "candidatas": 3}})
+        self.assertEqual([v["job_id"] for v in r["vacantes"]], ["101", "102"])
+        self.assertEqual([v["job_id"] for v in r["remotas_fuera_de_region"]], ["105"])
+        v = r["vacantes"][0]
+        self.assertEqual({k: v[k] for k in ("bolsa_id", "job_id", "titulo", "empresa_literal", "sueldo_literal",
+                                            "ubicacion_literal", "region_relacionada", "modalidad_literal",
+                                            "fecha_publicacion", "fecha_literal", "url_oficial", "url_fuente",
+                                            "estado_vigencia", "estado_detalle", "clasificacion_titulo",
+                                            "familias_rol", "terminos")},
+                         {"bolsa_id": "BOL-01", "job_id": "101", "titulo": "Analista de datos",
+                          "empresa_literal": "Empresa Literal", "sueldo_literal": "$20,000 - $25,000 Mensual",
+                          "ubicacion_literal": "Ciudad A1, Estado A", "region_relacionada": "Dentro",
+                          "modalidad_literal": None, "fecha_publicacion": "2026-12-01", "fecha_literal": "Hace 4 días",
+                          "url_oficial": f"{BOLSA_FICTICIA}/vacante/101",
+                          "url_fuente": f"{BOLSA_FICTICIA}/buscar?q=analista+de+datos&l=Ciudad+A1&remoto=0",
+                          "estado_vigencia": "Confirmada abierta", "estado_detalle": "pendiente",
+                          "clasificacion_titulo": "encaja", "familias_rol": ["ROL-01"],
+                          "terminos": ["analista de datos"]})
+        self.assertNotIn("empresa_id", v)
+        # Una fecha que el agente no pudo fijar queda vacía; la remota lleva la modalidad del filtro con que se listó
+        self.assertIsNone(r["vacantes"][1]["fecha_publicacion"])
+        self.assertEqual(r["remotas_fuera_de_region"][0]["modalidad_literal"], "Remoto (filtro remoto de la bolsa)")
+        self.assertEqual((r["detalle"]["candidatas"], r["detalle"]["leidos"]), (3, 0))
+        self.assertIn("[OK] BOL-01: 4/4 únicos; 2 en la región; remotas fuera de la región: 1", errores)
+        self.assertIn("títulos: 2 encajan, 1 dudosa, 1 ruido", errores)
+        self.assertIn("revisar título: 102 «Analista Comercial (Datos)»", errores)
+        self.assertNotIn("103", errores)
+
+    def test_la_clasificacion_y_el_rendimiento_son_los_de_un_listado_equivalente_de_occ(self):
+        """Las tarjetas de FiltroPorTitulo, leídas por OCC falso y escritas en el archivo de extracción, dan la misma
+        clasificación por título, el mismo rendimiento y las mismas ubicaciones."""
+        bloque_05 = terminos(ROL_01=(["Analista de datos"], ["analista de datos"]), ROL_02=(["power bi"], ["power bi"]))
+        analista, power = ("analista-de-datos", "ciudad-a1"), ("power-bi", "ciudad-a1")
+        anuncios = [
+            anuncio_occ("101", "Ciudad A1, Estado A", analista, power),
+            anuncio_occ("102", "Ciudad A1, Estado A", analista, titulo="Analista de Estrategia y Datos"),
+            anuncio_occ("103", "Ciudad Y, Estado Y", analista),
+            anuncio_occ("104", "Ciudad A1, Estado A", power, titulo="Recepcionista"),
+            anuncio_occ("105", "Ciudad Z, Estado Z", ("power-bi", "remoto"), titulo="Consultor Power BI"),
+            anuncio_occ("106", "Ciudad Y, Estado Y", power, titulo="Especialista BI Power Platform"),
+            anuncio_occ("107", "Ciudad A1, Estado A", ("analista-de-datos", "remoto"))]
+        salida, _ = ConOccFalso.buscar_bolsa(self, self.BLOQUE_04, OccFalso(anuncios), bloque_05,
+                                             bolsas={"BOL-01": ConOccFalso.BOLSA})
+        occ = salida["bolsas"][0]
+
+        texto = {"analista-de-datos": "Analista de datos", "power-bi": "power bi"}
+        listados = []
+        for lugar in ("remoto", "ciudad-a1"):
+            for termino in texto:
+                tarjetas = [tarjeta_nav(a["id"], a["titulo"], a["ubicacion"]) for a in anuncios
+                            if (termino, lugar) in a["en"]]
+                listados.append(listado_nav(texto[termino], None if lugar == "remoto" else "Ciudad A1", *tarjetas,
+                                            remoto=lugar == "remoto"))
+        self.copia(bloque_05=bloque_05)
+        nav, _ = self.buscar_con(self.extraccion(*listados))
+
+        def comparable(r):
+            vacantes = {lista: {v["job_id"]: (v["clasificacion_titulo"], v["familias_rol"], v["region_relacionada"],
+                                              v["ubicaciones_por_revisar"], v["terminos"],
+                                              v["modalidad_literal"] is None) for v in r[lista]}
+                        for lista in ("vacantes", "remotas_fuera_de_region")}
+            return {**{k: r[k] for k in ("terminos", "rendimiento", "clasificacion_titulos", "unicos",
+                                         "total_reportado", "completa", "fuera_de_region")}, **vacantes}
+
+        self.assertEqual(comparable(nav), comparable(occ))
+        self.assertEqual(sorted(v["job_id"] for v in nav["vacantes"]), ["101", "102", "107"])
+
+    def test_la_pausa_y_los_topes_de_la_ficha_son_opcionales_pero_si_van_deben_servir(self):
+        bueno = listado_nav("analista de datos", "Ciudad A1", tarjeta_nav("101", "Analista de datos", "Ciudad A1"))
+        sin_remoto = preferencias([grupo("XA", ["Estado A"], ["Ciudad A1"])])
+        for caso, (cambios, codigo) in {"los de la ficha": ({"pausa": 8, "paginas": 2, "detalles": 5}, 0),
+                                        "una pausa de 0": ({"pausa": 0}, 1), "páginas como texto": ({"paginas": "3"}, 1),
+                                        "detalles en 0": ({"detalles": 0}, 1)}.items():
+            with self.subTest(caso):
+                self.copia(bloque_04=sin_remoto, bolsas={"BOL-01": ficha_bolsa("BOL-01", {
+                    "adaptador": "navegador", "pais": "XA", **cambios})})
+                r = self.correr_sin_red("BOL-01", "--extraccion", str(self.archivo(self.extraccion(bueno))))
+                self.assertEqual(r.returncode, codigo, r.stderr)
+                if codigo:
+                    self.assertIn(f"[FALLO] BOL-01: {next(iter(cambios))} de su ficha debe ser", r.stderr)
+
+    def test_la_prueba_sin_red_detecta_una_peticion(self):
+        """La guarda de las demás pruebas funciona: una bolsa en OCC, que sí pide su robots.txt, la dispara."""
+        self.copia(bolsas={"BOL-01": ConOccFalso.BOLSA})
+        r = self.correr_sin_red("BOL-01", vigilar=False)
+        self.assertIn("RedProhibida", r.stderr)
+
+
+class ExtraccionRechazada(ConExtraccion):
+    def assertRechaza(self, contenido, *textos):
+        r = self.correr_sin_red("BOL-01", "--extraccion", str(contenido if isinstance(contenido, pathlib.Path)
+                                                                else self.archivo(contenido)))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertEqual(r.stdout, "")
+        self.assertIn("--extraccion: ", r.stderr)
+        for t in textos:
+            self.assertIn(t, r.stderr)
+
+    def test_rechaza_sin_buscar_un_archivo_que_no_se_puede_usar_y_dice_como_corregirlo(self):
+        self.copia()
+        como = "escríbelo de nuevo con la forma de 07/BUS-ACCESO-CODE («Archivo de extracción»)"
+        bueno = listado_nav("analista de datos", "Ciudad A1", tarjeta_nav("101", "Analista de datos", "Ciudad A1"))
+
+        def con_listado(**cambios):
+            return self.extraccion({**bueno, **cambios})
+
+        def con_tarjeta(**cambios):
+            return self.extraccion({**bueno, "tarjetas": [{**bueno["tarjetas"][0], **cambios}]})
+
+        casos = {
+            "que falta": (self.sesion / "no-existe.json", "no se pudo leer", como),
+            "que no es JSON": ("{", "no es JSON válido", como),
+            "de otro formato": ({"formato": "estado-bolsas", "version": 1}, "no es un archivo de extracción", como),
+            "de otra versión": (self.extraccion(version=2), "versión 2", "lee la 1", como),
+            "de otra bolsa": (self.extraccion(bolsa_id="BOL-02"), "es de BOL-02, no de BOL-01",
+                              "el archivo de extracción de BOL-01"),
+            "de otra copia": (self.extraccion(copia="/otra/copia"), "es de otra copia (/otra/copia)",
+                              f"escribe en copia su ruta, {self.dir}"),
+            "sin listados": (self.extraccion(listados={}), "listados", como),
+            "un listado sin tarjetas": (con_listado(tarjetas=None), "listado 1", "tarjetas", como),
+            "un remoto que no es sí o no": (con_listado(remoto="sí"), "listado 1", "remoto", como),
+            "un corte desconocido": (con_listado(corte="cansancio"), "listado 1", "corte", como),
+            "páginas negativas": (con_listado(paginas=-1), "listado 1", "paginas", como),
+            "una tarjeta sin ID": (con_tarjeta(id=""), "listado 1, tarjeta 1", "id", como),
+            "una fecha que no es ISO": (con_tarjeta(fecha="hace 2 días"), "listado 1, tarjeta 1", "fecha", como),
+            "una URL con espacios": (con_tarjeta(url="https://bolsa.example/una vacante"), "listado 1, tarjeta 1",
+                                     "url", como),
+            "un listado sin URL http": (con_listado(url="bolsa.example/buscar"), "listado 1", "url", como),
+            "detalles que no son un objeto": (self.extraccion(bueno, detalles=[]), "detalles", como)}
+        for caso, (contenido, *textos) in casos.items():
+            with self.subTest(caso):
+                self.assertRechaza(contenido, *textos)
+
+    def test_extraccion_pide_una_sola_bolsa_nombrada(self):
+        self.copia(bolsas={"BOL-01": self.BOLSA, "BOL-02": self.BOLSA},
+                   empresas={"EMP-01": ficha("EMP-01", {"plataforma": "workday"})})
+        ruta = str(self.archivo(self.extraccion()))
+        casos = {"sin ID": ("--extraccion", ruta), "una empresa": ("EMP-01", "--extraccion", ruta),
+                 "dos bolsas": ("BOL-01", "BOL-02", "--extraccion", ruta)}
+        for caso, argumentos in casos.items():
+            with self.subTest(caso):
+                r = self.correr_sin_red(*argumentos)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("--extraccion", r.stderr)
+                self.assertEqual(r.stdout, "")
+
+
+class BolsaPorNavegadorEnLaBusqueda(ConExtraccion):
+    def test_nombrada_sin_extraccion_sale_como_fallo_que_manda_a_buscarla_con_bolsas(self):
+        self.copia()
+        r = self.correr_sin_red("BOL-01")
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("[FALLO] BOL-01: es una bolsa por navegador", r.stderr)
+        self.assertIn("Se busca con `/bolsas`", r.stderr)
+        self.assertEqual(json.loads(r.stdout)["bolsas"], [{"bolsa_id": "BOL-01", "error": mock.ANY}])
+
+    def test_una_bolsa_que_no_es_por_navegador_con_extraccion_sale_como_fallo_sin_tocar_la_red(self):
+        self.copia(bolsas={"BOL-01": ConOccFalso.BOLSA})
+        r = self.correr_sin_red("BOL-01", "--extraccion", str(self.archivo(self.extraccion())))
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("[FALLO] BOL-01: --extraccion solo vale para una bolsa por navegador", r.stderr)
+
+    def test_sin_argumentos_salta_las_bolsas_por_navegador_y_las_nombra(self):
+        otra = ficha_bolsa("BOL-02", {"adaptador": "navegador", "pais": "XA"}).replace("Bolsa ficticia", "Bolsa Dos")
+        self.copia(bolsas={"BOL-01": self.BOLSA, "BOL-02": otra})
+        r = self.correr_sin_red()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout)["bolsas"], [])
+        self.assertNotIn("[FALLO]", r.stderr)
+        [linea] = [x for x in r.stderr.splitlines() if "navegador" in x]
+        self.assertEqual(linea, "Bolsas por navegador, sin revisar en esta búsqueda: BOL-01 (Bolsa ficticia), "
+                                "BOL-02 (Bolsa Dos). No se revisan solas: se piden aparte, una a la vez, con "
+                                "`/bolsas`.")
+
+    def test_sin_bolsas_por_navegador_no_imprime_esa_linea(self):
+        self.copia(bolsas={"BOL-01": ficha_bolsa("BOL-01", "sin bloque")},
+                   empresas={"EMP-01": ficha("EMP-01", {"plataforma": "inexistente", "portal": "https://x.example"})})
+        r = self.correr_sin_red()
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("[FALLO] EMP-01", r.stderr)
+        self.assertIn("[FALLO] BOL-01", r.stderr)
+        self.assertNotIn("navegador", r.stderr)
+
+
+class ListadosDeLaExtraccion(ConExtraccion):
+    def test_un_listado_cortado_deja_la_cobertura_incompleta_con_lo_leido(self):
+        self.copia()
+        r, errores = self.buscar_con(self.extraccion(
+            listado_nav("analista de datos", None, remoto=True),
+            listado_nav("analista de datos", "Ciudad A1", tarjeta_nav("101", "Analista de datos", "Ciudad A1, Estado A"),
+                        total=40, corte="captcha")))
+        self.assertFalse(r["completa"])
+        self.assertIn("1 página, cortado por captcha (1 únicos de 40)", r["consultas"][1])
+        self.assertEqual([v["job_id"] for v in r["vacantes"]], ["101"])
+        self.assertIn("[INCOMPLETA] BOL-01: 1/40 únicos", errores)
+
+    def test_sin_total_publicado_la_cobertura_queda_sin_total(self):
+        self.copia(bloque_04=preferencias([grupo("XA", ["Estado A"], ["Ciudad A1"])]))
+        r, errores = self.buscar_con(self.extraccion(
+            listado_nav("analista de datos", "Ciudad A1", tarjeta_nav("101", "Analista de datos", "Ciudad A1, Estado A"),
+                        total=SIN_TOTAL)))
+        self.assertIsNone(r["completa"])
+        self.assertIn("[SIN TOTAL] BOL-01: 1 (sin total publicado)", errores)
+
+    def test_un_listado_que_falta_queda_sin_revisar_y_la_cobertura_incompleta(self):
+        self.copia()
+        r, errores = self.buscar_con(self.extraccion(listado_nav("analista de datos", None, remoto=True)))
+        self.assertFalse(r["completa"])
+        self.assertEqual(r["revisar"], ["la extracción no trae el listado de «analista de datos», en ciudad-a1: "
+                                        "esa consulta queda sin revisar"])
+        self.assertIn("[INCOMPLETA] BOL-01", errores)
+
+    def test_los_listados_se_leen_en_el_orden_de_la_busqueda_con_los_remotos_primero(self):
+        """Una vacante que traen el listado remoto y el del lugar sale remota aunque el archivo traiga antes el del
+        lugar, como en el recorrido de una bolsa por script."""
+        self.copia()
+        t = tarjeta_nav("101", "Analista de datos", "Ciudad A1, Estado A")
+        r, _ = self.buscar_con(self.extraccion(listado_nav("analista de datos", "ciudad a1", t),
+                                               listado_nav("analista de datos", None, t, remoto=True)))
+        self.assertEqual(r["vacantes"][0]["modalidad_literal"], "Remoto (filtro remoto de la bolsa)")
+        self.assertIn("remoto", r["consultas"][0])
+
+    def test_un_listado_que_no_es_de_la_busqueda_sale_como_fallo(self):
+        self.copia()
+        casos = {"otro término": listado_nav("cocinero", "Ciudad A1"),
+                 "otro lugar": listado_nav("analista de datos", "Ciudad Z"),
+                 "repetido": listado_nav("analista de datos", None, remoto=True)}
+        for caso, listado in casos.items():
+            with self.subTest(caso):
+                listados = [listado_nav("analista de datos", None, remoto=True), listado]
+                r = self.correr_sin_red("BOL-01", "--extraccion", str(self.archivo(self.extraccion(*listados))))
+                self.assertEqual(r.returncode, 1, r.stderr)
+                self.assertIn("[FALLO] BOL-01: el archivo de extracción trae el listado 2", r.stderr)
+
+
 class SalidaEnUtf8(ConPortalFalso):
     def test_con_la_terminal_en_cp1252_escribe_en_utf8_lo_que_cp1252_no_tiene(self):
         bloque = preferencias([grupo("XA", nombres=["Ciudad A1"])])

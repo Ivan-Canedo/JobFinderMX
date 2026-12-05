@@ -1,6 +1,6 @@
 # 06 — Empresas objetivo y fichas
 
-**Versión:** 1.10 — 2026-11-23 — CAT-BOLSAS, OCC Mundial: el detalle de las candidatas, su mapeo y la señal anti-bot; el alta de una bolsa se comprueba con una exploración de términos.
+**Versión:** 1.11 — 2026-12-05 — CAT-BOLSAS: la bolsa por navegador y su bloque de configuración, con la pausa y los topes.
 **Estado:** plantilla sin empresas. Las agrega el paso 7 de `/configurar` (Empresas), cada una con su ficha y la configuración de su plataforma de reclutamiento.
 
 ## CAT-EMPRESAS — Catálogo
@@ -183,10 +183,11 @@ Lo que pone cada plataforma en el bloque de configuración de una ficha y cómo 
 | ID | Bolsa | Versión de ficha | Fecha de comprobación |
 | --- | --- | --- | --- |
 
-Una bolsa de empleo es un sitio donde los empleadores publican sus vacantes y donde se postula, como OCC Mundial; un agregador no lo es (07/BUS-REGLAS). El script de búsqueda la recorre por término de búsqueda (05/HAB-TERMINOS) y lugar (04/PREF-UBICACION), no por empresa, y sin argumentos busca en todas las filas de esta tabla además de las de CAT-EMPRESAS.
+Una bolsa de empleo es un sitio donde los empleadores publican sus vacantes y donde se postula, como OCC Mundial; un agregador no lo es (07/BUS-REGLAS). El script de búsqueda la recorre por término de búsqueda (05/HAB-TERMINOS) y lugar (04/PREF-UBICACION), no por empresa, y sin argumentos busca en todas las filas de esta tabla, salvo las bolsas por navegador, además de las de CAT-EMPRESAS.
 
 - **Una bolsa = una fila + una ficha** `## BOL-<##> — <Nombre de la bolsa>` en este archivo, con IDs que no se reutilizan (`BOL-01`, `BOL-02`…).
-- **Solo bolsas con adaptador:** las que lista `python3 -I herramientas/buscar.py --help`, cada una descrita abajo. Una bolsa sin adaptador requiere su propia investigación (robots.txt, términos de uso y señales anti-bot) antes de construirlo.
+- **Bolsa por navegador:** el agente la recorre con su navegador solo cuando el titular la pide, y el script recibe lo que leyó en un archivo de extracción, sin tocar la red (07/BUS-ACCESO-CODE, ADR 0017). La búsqueda normal no la recorre: la salta y lo dice en una línea. Su adaptador es `navegador`.
+- **Bolsa por script:** las que lista `python3 -I herramientas/buscar.py --help` con un adaptador propio, descritas abajo.
 - **La ficha solo lleva la bolsa:** su primera línea dice `**Ficha <versión>** — comprobada el <fecha>.`, y su `### Configuración` lleva el bloque que lee el script. Nada del perfil: los términos van en 05 y los lugares en 04.
 
   ```json
@@ -198,8 +199,23 @@ Una bolsa de empleo es un sitio donde los empleadores publican sus vacantes y do
 
   | Campo | Qué lleva |
   | --- | --- |
-  | `adaptador` | El nombre de su adaptador, en minúsculas |
+  | `adaptador` | El nombre de su adaptador, en minúsculas: `navegador` para una bolsa por navegador |
   | `pais` | El código ISO 3166-1 alfa-2 del país de la bolsa: se buscan los lugares de la región de 04 en ese país y, si el alcance del remoto lo incluye, todo el país con el filtro remoto. Si no hay ninguno de los dos, la bolsa sale como `[FALLO]` |
+  | `pausa` | Los segundos fijos entre dos páginas. La plantilla usa 5 |
+  | `paginas` | Las páginas que se leen como máximo de cada listado. La plantilla usa 3 |
+  | `detalles` | Los detalles que se leen como máximo en cada pedido. La plantilla usa 10 |
+
+  `pausa`, `paginas` y `detalles` solo van en una bolsa por navegador, y solo si difieren de los de la plantilla.
+  Una bolsa por navegador lleva, por ejemplo:
+
+  ```json
+  {
+    "adaptador": "navegador",
+    "pais": "<código>"
+  }
+  ```
+
+  Si `pausa` no es un número mayor que 0, o `paginas` o `detalles` no son un entero desde 1, la bolsa sale como `[FALLO]`.
 
 - **Comprobación:** al dar de alta una bolsa, correr una exploración de términos solo en ella, con los términos de 05/HAB-TERMINOS (07/BUS-BOLSAS): lista sin pedir ningún detalle, así que no gasta las lecturas que la bolsa vigila. La bolsa no debe salir como `[FALLO]`; la exploración no se registra. El alta la guía el paso 7 de `/configurar` («Bolsas de empleo»), que también ofrece las bolsas del país del titular.
 

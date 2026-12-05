@@ -1,6 +1,6 @@
 # 07 — Método de búsqueda
 
-**Versión:** 1.13 — 2026-11-23 — Bolsas de empleo: lo permitido y la diferencia con un agregador (BUS-REGLAS), el detalle hasta la señal anti-bot, su reanudación con el estado y el freno, el rendimiento de los términos y su exploración (BUS-BOLSAS), el estado antes de listar (BUS-PASOS), su bloqueo en Code en la nube (BUS-CANALES), su listado como fuente oficial (BUS-VIGENCIA), su comparación por los términos comunes (BUS-COBERTURA), el registro de sus vacantes (BUS-REGISTRO) y su comprobación puntual con el navegador del agente o el texto del titular (BUS-PUNTUAL).
+**Versión:** 1.14 — 2026-12-05 — Bolsas por navegador: el script lee el archivo de extracción con `--extraccion`, sin red, y la búsqueda normal las salta con una línea (BUS-ACCESO-CODE).
 **Estado:** método de la plantilla. Queda listo con la región de 04 y las fichas de 06, en el paso 7 de `/configurar` (Empresas).
 
 ## BUS-ALCANCE — Responsabilidad
@@ -48,6 +48,8 @@ Las reglas de este método valen para cualquier titular. Si el titular cambia un
 python3 -I herramientas/buscar.py [EMP-ID | BOL-ID ...] [--salida archivo.json] [--sin-remotas]
                                   [--estado estado.json [--sin-freno]]
 python3 -I herramientas/buscar.py BOL-ID --explorar TERMINO [TERMINO ...] [--salida archivo.json] [--sin-remotas]
+python3 -I herramientas/buscar.py BOL-ID --extraccion extraccion.json [--estado estado.json] [--salida archivo.json]
+                                  [--sin-remotas]
 ```
 
 - **Empresas:** por su ID de 06; sin IDs, todas las del catálogo. `--help` lista las plataformas con adaptador.
@@ -71,6 +73,49 @@ python3 -I herramientas/buscar.py BOL-ID --explorar TERMINO [TERMINO ...] [--sal
 - **Fallos:** si una API cambia de forma o no responde, o su `robots.txt` prohíbe la ruta, la empresa sale como `[FALLO]` con el motivo y la búsqueda de esa empresa queda sin hacer; no se completa a mano por otra vía sin declararlo.
 - **Host fuera de la lista (Code en la nube):** si el `[FALLO]` dice que el host no está en la lista de dominios del entorno de la nube, el agente le da al titular el host con que termina el mensaje, para que lo agregue en claude.ai/code (entorno → red → Custom). Con el host agregado, se vuelve a buscar esa empresa; hasta entonces queda sin hacer, como cualquier `[FALLO]`. El mensaje de `robots.txt` que no se pudo leer es otro caso: ahí falló la petición al portal.
 - **IP bloqueada (Code en la nube):** si el `[FALLO]` dice que el sitio bloquea las IP de Code en la nube y que la empresa se busca en Code local, el sitio respondió HTTP 429 con el `error code: 1015` de Cloudflare o con un `Retry-After` de más de un minuto, como hace Workable con todas sus cuentas (06/CAT-PLATAFORMAS). El script no lo reintenta, porque esperar no lo resuelve. Esa empresa queda como no revisada en la cobertura (BUS-COBERTURA) y el agente le dice al titular que la busque en Code local. En Code local, el mismo 429 se reintenta como cualquier límite pasajero, con la espera de `Retry-After`.
+- **Bolsa por navegador** (06/CAT-BOLSAS, ADR 0017): el script nunca la lee de la red. El agente la recorre con su navegador y escribe lo que leyó en el archivo de extracción (abajo), que se pasa con `--extraccion` y un solo ID de bolsa. El script lo lee con las mismas consultas, la misma clasificación por título, el mismo rendimiento y el mismo reparto por región que una bolsa por script (BUS-BOLSAS), y entrega una salida que `registros.py importar` acepta, con sus vacantes `pendiente` del detalle.
+  - **Sin `--extraccion`:** nombrada en la orden, sale como `[FALLO]` y dice que se busca con `/bolsas`. Sin IDs, el script la salta sin fallo y termina con una línea que nombra las bolsas por navegador y dice que se piden aparte; si no hay ninguna, no la imprime.
+  - **Cobertura:** las consultas se leen en el orden de la búsqueda, las remotas primero. Un listado que el archivo no trae queda sin revisar, con su línea «revisar», y uno cortado lo dice en su consulta; los dos dejan la cobertura incompleta. Un listado que no es una consulta de la búsqueda, o repetido, deja la bolsa como `[FALLO]`.
+  - **Rechazo:** un archivo que no se puede leer, mal formado, de otra versión, de otra bolsa o de otra copia termina con código 2 sin buscar nada, y el mensaje dice cómo corregirlo.
+- **Archivo de extracción:** un JSON que el agente escribe en el directorio temporal de la sesión, nunca en la copia:
+
+  ```json
+  {
+    "formato": "extraccion-bolsa",
+    "version": 1,
+    "bolsa_id": "BOL-01",
+    "copia": "<ruta de la copia>",
+    "fecha_hora": "AAAA-MM-DD HH:MM",
+    "listados": [
+      {
+        "termino": "<término de 05>",
+        "lugar": "<lugar de 04, o null para todo el país>",
+        "remoto": false,
+        "paginas": 1,
+        "total": 12,
+        "corte": null,
+        "url": "<URL de su primera página>",
+        "tarjetas": [
+          {
+            "id": "<ID de la vacante en la bolsa>",
+            "titulo": "<literal>",
+            "empresa": "<literal, o null>",
+            "ubicacion": "<literal, o null>",
+            "sueldo": "<literal, o null>",
+            "fecha": "<AAAA-MM-DD, o vacía si no se pudo fijar>",
+            "fecha_literal": "<como la escribe la tarjeta>",
+            "url": "<URL de su anuncio>"
+          }
+        ]
+      }
+    ],
+    "detalles": {}
+  }
+  ```
+
+  - **`listados`:** uno por término de 05, lugar de la región de 04 en el país de la bolsa y remoto (`true` en todo el país con el filtro remoto de la bolsa, si el alcance del remoto de 04 lo incluye). `total` es `null` si la bolsa no lo publica. `corte` es `null` si el listado terminó; si no, `captcha`, `bloqueo` o `tope`.
+  - **Las URL** son `http(s)` y sin espacios, como las piden los registros.
+  - **`detalles`:** los anuncios leídos, por ID de vacante; vacío si no se leyó ninguno.
 - **Qué no hace:** filtrar por familia ROL, evaluar ni escribir en los registros. Eso sigue en los pasos 4–9.
 - **Resumen en pantalla:** una línea por empresa (`[OK]`, `[INCOMPLETA]`, `[SIN TOTAL]` o `[FALLO]`; únicos/total, en la región y remotas), una línea `cobertura:` si la fuente no publica total, y las líneas «revisar» que hay que atender antes de registrar, también las de las remotas fuera de la región. Una vacante sin Job ID publicado se nombra por su URL. Las líneas se agrupan para que un portal grande se pueda leer:
   - **«revisar ubicación»:** una por ubicación literal por revisar de cada empresa, con el número y los IDs de las vacantes que la comparten, como «revisar ubicación: Ciudad X, Estado A, País A (3 vacantes: R-1, R-2, R-3)». Una vacante con dos ubicaciones por revisar sale en las dos líneas.

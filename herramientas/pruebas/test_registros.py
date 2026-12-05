@@ -1753,5 +1753,63 @@ class ReanudacionDeBolsas(ConOccEnLaCopia):
         self.assertEqual(self.ok("estado-bolsas")["bolsas"], {})
 
 
+class ImportarBolsaPorNavegador(CopiaFicticia):
+    """importar registra la salida de una bolsa por navegador, leída de su archivo de extracción, como la de una bolsa
+    por script (ADR 0017)."""
+
+    def setUp(self):
+        super().setUp()
+        shutil.copy(RAIZ / "herramientas" / "buscar.py", self.dir / "herramientas")
+        (self.dir / "herramientas" / "paises.json").write_text(json.dumps(TABLA_DE_PAISES, ensure_ascii=False),
+                                                                encoding="utf-8")
+        self.sesion = self.dir / "sesion"
+        self.sesion.mkdir()
+        bolsa = test_buscar.ConExtraccion.BOLSA
+        test_buscar.CopiaFicticia.escribir(self, test_buscar.modulo_04(EN_A1),
+                                           modulo_06_con_fichas({}, {"BOL-01": bolsa}), test_buscar.modulo_05(TERMINOS))
+        self.ok("crear")
+
+    def buscar(self, *listados):
+        """Corre buscar.py de la copia, sin red, con un archivo de extracción de esos listados; devuelve la ruta de su
+        salida."""
+        extraccion = {"formato": "extraccion-bolsa", "version": 1, "bolsa_id": "BOL-01", "copia": str(self.dir),
+                      "fecha_hora": "2026-12-05 10:30", "listados": list(listados), "detalles": {}}
+        entrada, salida = self.sesion / "extraccion.json", self.sesion / "busqueda.json"
+        entrada.write_text(json.dumps(extraccion, ensure_ascii=False), encoding="utf-8")
+        r = subprocess.run([sys.executable, "-I", "-B", "-c", test_buscar.SIN_RED,
+                            str(self.dir / "herramientas" / "buscar.py"), "BOL-01", "--extraccion", str(entrada),
+                            "--salida", str(salida)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return salida
+
+    def test_registra_las_candidatas_como_bolsa_de_empleo_y_quedan_pendientes_del_detalle(self):
+        tarjeta = test_buscar.tarjeta_nav
+        salida = self.buscar(test_buscar.listado_nav(
+            "analista de datos", "Ciudad A1",
+            tarjeta("101", "Analista de datos", "Ciudad A1, Estado A", sueldo="$20,000 Mensual", fecha="2026-12-01"),
+            tarjeta("102", "Analista Comercial (Datos)", "Ciudad A1, Estado A"),
+            tarjeta("103", "Ejecutivo de ventas", "Ciudad A1, Estado A")))
+        decisiones = {"solicitud_alcance": "BOL-01 con la región de 04", "recursos_versiones": "07 v1.14",
+                      "no_revisado_pendientes": "Ninguno",
+                      "revisar": {"BOL-01": {"102": {"titulo": "Conservar", "motivo_titulo": "datos comerciales"}}}}
+        ruta = self.sesion / "decisiones.json"
+        ruta.write_text(json.dumps(decisiones, ensure_ascii=False), encoding="utf-8")
+        r = self.correr("importar", str(salida), str(ruta))
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+        vacantes = self.leer("vacantes")
+        self.assertEqual([(v["job_id"], v["bolsa_id"], v["empresa_id"]) for v in vacantes],
+                         [("101", "BOL-01", ""), ("102", "BOL-01", "")])
+        self.assertEqual((vacantes[0]["sueldo_literal"], vacantes[0]["fecha_publicacion"]),
+                         ("$20,000 Mensual", "2026-12-01"))
+        self.assertEqual({o["tipo_fuente"] for o in self.leer("observaciones")}, {"Bolsa de empleo"})
+        [busqueda] = self.leer("busquedas")
+        self.assertIn("BOL-01: Listado leído con el navegador del agente", busqueda["fuentes_consultas_filtros"])
+        self.assertIn("detalle de la bolsa: 2 candidatas, 0 anteriores, 0 pedidos, 0 leídos (ninguno)",
+                      busqueda["cobertura_limitaciones"])
+        estado = self.ok("estado-bolsas")["bolsas"]["BOL-01"]
+        self.assertEqual((estado["pendientes"], estado["con_detalle_o_evaluacion"]), (["101", "102"], []))
+
+
 if __name__ == "__main__":
     unittest.main()
