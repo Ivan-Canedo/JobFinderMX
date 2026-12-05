@@ -1769,18 +1769,31 @@ class ImportarBolsaPorNavegador(CopiaFicticia):
                                            modulo_06_con_fichas({}, {"BOL-01": bolsa}), test_buscar.modulo_05(TERMINOS))
         self.ok("crear")
 
-    def buscar(self, *listados):
-        """Corre buscar.py de la copia, sin red, con un archivo de extracción de esos listados; devuelve la ruta de su
-        salida."""
+    def buscar(self, *listados, detalles=None, corte_detalle=None, fecha_hora="2026-12-05 10:30"):
+        """Corre buscar.py de la copia, sin red, con un archivo de extracción de esos listados y detalles; devuelve
+        la ruta de su salida, con la fecha_hora dada para que cada búsqueda sea distinta."""
         extraccion = {"formato": "extraccion-bolsa", "version": 1, "bolsa_id": "BOL-01", "copia": str(self.dir),
-                      "fecha_hora": "2026-12-05 10:30", "listados": list(listados), "detalles": {}}
-        entrada, salida = self.sesion / "extraccion.json", self.sesion / "busqueda.json"
+                      "fecha_hora": fecha_hora, "listados": list(listados), "detalles": detalles or {},
+                      "corte_detalle": corte_detalle}
+        n = len(list(self.sesion.iterdir()))
+        entrada, salida = self.sesion / f"extraccion_{n}.json", self.sesion / f"busqueda_{n}.json"
         entrada.write_text(json.dumps(extraccion, ensure_ascii=False), encoding="utf-8")
         r = subprocess.run([sys.executable, "-I", "-B", "-c", test_buscar.SIN_RED,
                             str(self.dir / "herramientas" / "buscar.py"), "BOL-01", "--extraccion", str(entrada),
                             "--salida", str(salida)], capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
+        datos = json.loads(salida.read_text(encoding="utf-8"))
+        datos["fecha_hora"] = fecha_hora
+        salida.write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
         return salida
+
+    def importar(self, salida, revisar=None):
+        decisiones = {"solicitud_alcance": "BOL-01 con la región de 04", "recursos_versiones": "07 v1.15",
+                      "no_revisado_pendientes": "Ninguno", "revisar": {"BOL-01": revisar or {}}}
+        ruta = self.sesion / "decisiones.json"
+        ruta.write_text(json.dumps(decisiones, ensure_ascii=False), encoding="utf-8")
+        r = self.correr("importar", str(salida), str(ruta))
+        self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_registra_las_candidatas_como_bolsa_de_empleo_y_quedan_pendientes_del_detalle(self):
         tarjeta = test_buscar.tarjeta_nav
@@ -1805,10 +1818,81 @@ class ImportarBolsaPorNavegador(CopiaFicticia):
         self.assertEqual({o["tipo_fuente"] for o in self.leer("observaciones")}, {"Bolsa de empleo"})
         [busqueda] = self.leer("busquedas")
         self.assertIn("BOL-01: Listado leído con el navegador del agente", busqueda["fuentes_consultas_filtros"])
-        self.assertIn("detalle de la bolsa: 2 candidatas, 0 anteriores, 0 pedidos, 0 leídos (ninguno)",
+        self.assertIn("; detalle de la bolsa: 2 candidatas, 0 anteriores, 0 leídos (ninguno), 2 por leer, sin corte",
                       busqueda["cobertura_limitaciones"])
         estado = self.ok("estado-bolsas")["bolsas"]["BOL-01"]
         self.assertEqual((estado["pendientes"], estado["con_detalle_o_evaluacion"]), (["101", "102"], []))
+
+    def test_con_detalles_las_leidas_quedan_listas_para_el_encaje_y_las_demas_pendientes(self):
+        tarjeta, detalle = test_buscar.tarjeta_nav, test_buscar.detalle_nav
+        salida = self.buscar(
+            test_buscar.listado_nav("analista de datos", "Ciudad A1",
+                                    tarjeta("101", "Analista de datos", "Ciudad A1, Estado A", fecha="2026-12-01"),
+                                    tarjeta("102", "Analista de datos Jr.", "Ciudad A1, Estado A")),
+            detalles={"101": detalle("101", fecha="2026-12-02", sueldo="$25,000 mensuales")}, corte_detalle="captcha")
+        self.importar(salida)
+        # La descripción no se guarda (11/REG-DECISIONES, «Evidencia»): el encaje la lee de la salida
+        v101, v102 = self.leer("vacantes")
+        self.assertEqual((v101["fecha_publicacion"], v102["fecha_publicacion"]), ("2026-12-02", ""))
+        o101, o102 = self.leer("observaciones")
+        vigencia = "En el listado oficial de la bolsa (07/BUS-VIGENCIA); "
+        self.assertTrue(o101["motivo"].startswith(vigencia + "detalle leído;"))
+        self.assertTrue(o102["motivo"].startswith(vigencia + "detalle sin leer"))
+        [busqueda] = self.leer("busquedas")
+        self.assertIn("BOL-01: 2 únicos de 2, incompleta; detalle leído en 1 de 2", busqueda["cobertura_limitaciones"])
+        self.assertIn("; detalle de la bolsa: 2 candidatas, 0 anteriores, 1 leídos («101»), 0 por leer, corte por "
+                      "captcha en el detalle", busqueda["cobertura_limitaciones"])
+        estado = self.ok("estado-bolsas")["bolsas"]["BOL-01"]
+        self.assertEqual((estado["con_detalle_o_evaluacion"], estado["pendientes"]), (["101"], ["102"]))
+
+    def test_una_busqueda_cortada_en_el_listado_no_se_compara(self):
+        tarjeta = test_buscar.tarjeta_nav
+        primera = tarjeta("101", "Analista de datos", "Ciudad A1, Estado A")
+        self.importar(self.buscar(test_buscar.listado_nav("analista de datos", "Ciudad A1", primera,
+                                                          tarjeta("102", "Analista de datos Jr.", "Ciudad A1")),
+                                  fecha_hora="2026-12-05 10:30"))
+        self.importar(self.buscar(test_buscar.listado_nav("analista de datos", "Ciudad A1", primera, total=30,
+                                                          corte="bloqueo"), fecha_hora="2026-12-06 10:30"))
+        segunda = self.leer("busquedas")[-1]
+        self.assertIn("corte por bloqueo en el listado", segunda["cobertura_limitaciones"])
+        self.assertEqual(segunda["comparacion_anterior"], "Sin búsqueda comparable")
+        # Y la siguiente se compara con la primera, no con la cortada
+        self.importar(self.buscar(test_buscar.listado_nav("analista de datos", "Ciudad A1", primera),
+                                  fecha_hora="2026-12-07 10:30"))
+        self.assertIn("BOL-01, contra BUS-0001: nuevos ninguno; ya conocidos VAC-0001; no observados esta vez, sin "
+                      "declararlos cerrados: VAC-0002", self.leer("busquedas")[-1]["comparacion_anterior"])
+
+    def test_estado_bolsas_toma_los_leidos_de_la_forma_vieja_y_de_la_nueva(self):
+        """Las búsquedas de OCC por script registraron su detalle con pedidos, freno o bloqueo; siguen contando."""
+        coberturas = [
+            "detalle de la bolsa: 2 candidatas, 0 anteriores, 2 pedidos, 1 leídos («201»), bloqueo en el detalle, "
+            "petición 2 (scraping abuse, HTTP 403)",
+            "detalle de la bolsa: 1 candidatas, 0 anteriores, 1 pedidos, 1 leídos («202»), sin bloqueo",
+            "detalle de la bolsa: 1 candidatas, 0 anteriores, 0 pedidos, 0 leídos (ninguno), freno activo",
+            "detalle de la bolsa: 2 candidatas, 1 anteriores, 2 leídos («203», «204»), 0 por leer, corte por tope "
+            "en el listado"]
+        entrada = {"busquedas": [], "vacantes": [], "observaciones": []}
+        for n, texto in enumerate(coberturas, 1):
+            entrada["busquedas"].append({
+                "busqueda_id": f"BUS-000{n}", "fecha_hora": f"2026-11-2{n} 10:00", "solicitud_alcance": "BOL-01",
+                "recursos_versiones": "07 v1.14", "fuentes_consultas_filtros": "herramientas/buscar.py v1.3",
+                "cobertura_limitaciones": f"BOL-01: 2 únicos de 2, completa; {texto}",
+                "no_revisado_pendientes": "Ninguno", "comparacion_anterior": "Sin búsqueda comparable"})
+        for n, jid in enumerate(("201", "202", "203", "204", "205"), 1):
+            entrada["vacantes"].append({
+                "vacante_id": f"VAC-000{n}", "bolsa_id": "BOL-01", "job_id": jid, "titulo": "Analista de datos",
+                "url_oficial": f"https://bolsa.example/vacante/{jid}", "ubicacion_literal": "Ciudad A1",
+                "modalidad_literal": "No publicado", "region_relacionada": "Dentro", "primera_deteccion": "2026-11-21",
+                "ultima_observacion_id": f"OBS-000{n}"})
+            entrada["observaciones"].append({
+                "observacion_id": f"OBS-000{n}", "vacante_id": f"VAC-000{n}", "busqueda_id": "BUS-0001",
+                "fecha_verificacion": "2026-11-21", "estado_vigencia": "Confirmada abierta",
+                "motivo": "En el listado oficial de la bolsa", "url_fuente": "https://bolsa.example/buscar",
+                "tipo_fuente": "Bolsa de empleo"})
+        self.ok("agregar", entrada=entrada)
+        estado = self.ok("estado-bolsas")["bolsas"]["BOL-01"]
+        self.assertEqual((estado["con_detalle_o_evaluacion"], estado["pendientes"]),
+                         (["201", "202", "203", "204"], ["205"]))
 
 
 if __name__ == "__main__":

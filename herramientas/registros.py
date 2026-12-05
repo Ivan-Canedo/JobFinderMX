@@ -646,10 +646,18 @@ def fuente(fid, r):
 
 
 def detalle_de_bolsa(r):
-    """La forma fija del detalle de una bolsa en cobertura_limitaciones, que lee estado-bolsas (11/REG-CAMPOS):
-    «detalle de la bolsa: C candidatas, A anteriores, P pedidos, L leídos («id», …), <fin>», con L leídos (ninguno)
-    si no hay, y <fin> «sin bloqueo», «freno activo» o «bloqueo en el listado|detalle, petición N (tipo)»."""
+    """La forma fija del detalle de una bolsa en cobertura_limitaciones, que lee estado-bolsas (11/REG-CAMPOS). La de
+    una bolsa por navegador: «detalle de la bolsa: C candidatas, A anteriores, L leídos («id», …), P por leer, <corte>»,
+    con L leídos (ninguno) si no hay y <corte> «sin corte» o «corte por captcha|bloqueo|tope en el listado|detalle».
+    La de una bolsa por script: «detalle de la bolsa: C candidatas, A anteriores, P pedidos, L leídos («id», …),
+    <fin>», con <fin> «sin bloqueo», «freno activo» o «bloqueo en el listado|detalle, petición N (tipo)»."""
     d = r["detalle"]
+    if "por_leer" in d:
+        corte = d["corte"]
+        return (f"detalle de la bolsa: {d['candidatas']} candidatas, {d['anteriores']} anteriores, "
+                f"{len(d['leidos'])} leídos ({', '.join(f'«{j}»' for j in d['leidos']) or 'ninguno'}), "
+                f"{len(d['por_leer'])} por leer, "
+                + (f"corte por {corte['tipo']} en el {corte['en']}" if corte else "sin corte"))
     leidos = [v["job_id"] for v in r["vacantes"] + r["remotas_fuera_de_region"] if v.get("estado_detalle") == "leido"]
     if d["bloqueo"]:
         fin = f"bloqueo en el {d['bloqueo']['en']}, petición {d['bloqueo']['peticion']} ({d['bloqueo']['tipo']})"
@@ -659,11 +667,21 @@ def detalle_de_bolsa(r):
             f"pedidos, {d['leidos']} leídos ({', '.join(f'«{j}»' for j in dict.fromkeys(leidos)) or 'ninguno'}), {fin}")
 
 
-# La forma fija de detalle_de_bolsa(): candidatas, anteriores, pedidos, leídos, sus IDs, el fin, y del bloqueo, dónde
-# y en qué petición.
-DETALLE_DE_BOLSA = re.compile(r"(?:^|; )detalle de la bolsa: \d+ candidatas, \d+ anteriores, (?P<pedidos>\d+) pedidos, "
-                              r"\d+ leídos \((?P<leidos>ninguno|«[^»]*»(?:, «[^»]*»)*)\), (?:sin bloqueo|freno activo|"
+# Las dos formas fijas de detalle_de_bolsa(): candidatas, anteriores, leídos y sus IDs. La de una bolsa por navegador
+# sigue con los por leer y el corte, y dónde fue (en_corte); la de una bolsa por script, la de las búsquedas de OCC ya
+# registradas, lleva los pedidos (que solo ella tiene) y el fin, y del bloqueo, dónde y en qué petición.
+DETALLE_DE_BOLSA = re.compile(r"(?:^|; )detalle de la bolsa: \d+ candidatas, \d+ anteriores, "
+                              r"(?:(?P<pedidos>\d+) pedidos, )?"
+                              r"\d+ leídos \((?P<leidos>ninguno|«[^»]*»(?:, «[^»]*»)*)\), "
+                              r"(?:\d+ por leer, (?:sin corte|corte por (?:captcha|bloqueo|tope) en el "
+                              r"(?P<en_corte>listado|detalle))|sin bloqueo|freno activo|"
                               r"bloqueo en el (?P<en>listado|detalle), petición (?P<peticion>\d+) \([^)]*\))")
+
+
+def cortada_en_el_listado(d):
+    """Si el detalle de una bolsa en la salida dice que su listado quedó a medias: por un bloqueo, en una bolsa por
+    script, o por un captcha, un bloqueo o un tope, en una por navegador."""
+    return (d.get("corte") or d.get("bloqueo") or {}).get("en") == "listado"
 
 
 def cobertura(fid, r, vacantes, conservadas):
@@ -723,9 +741,9 @@ def forma_de_bolsa(fid, elemento):
 
 
 def bloqueada_en_el_listado(fid, cobertura):
-    """Si la cobertura_limitaciones de una búsqueda dice que fid se bloqueó en su listado: sus listados quedaron
-    incompletos y no se comparan (07/BUS-COBERTURA)."""
-    return any((m := DETALLE_DE_BOLSA.search(e)) and m["en"] == "listado"
+    """Si la cobertura_limitaciones de una búsqueda dice que el listado de fid se bloqueó o se cortó: sus listados
+    quedaron incompletos y no se comparan (07/BUS-COBERTURA)."""
+    return any((m := DETALLE_DE_BOLSA.search(e)) and "listado" in (m["en"], m["en_corte"])
                for e in cobertura.split(" | ") if e.startswith(f"{fid}: "))
 
 
@@ -738,7 +756,7 @@ def comparacion(registradas, fid, r, de_la_fuente, actuales, cambios):
     propia = fuente(fid, r)
     if "terminos" in r:
         actual = forma_de_bolsa(fid, propia)
-        if not actual or (r["detalle"]["bloqueo"] or {}).get("en") == "listado":
+        if not actual or cortada_en_el_listado(r["detalle"]):
             return None
 
         def comparable(e, b):
@@ -987,7 +1005,8 @@ def detalles_de_bolsas(busquedas):
     """({BOL-ID: job IDs leídos en alguna búsqueda}, {BOL-ID: búsquedas seguidas bloqueadas en su primera petición de
     detalle}), de la forma fija de cobertura_limitaciones. Se cuentan desde la última búsqueda hacia atrás; las que no
     pidieron detalles (con el freno, sin candidatas pendientes o bloqueadas en el listado) no cortan la racha ni la
-    alargan. Las búsquedas anteriores a la forma fija no la tienen y no cuentan."""
+    alargan, ni las de una bolsa por navegador, que no tiene freno. Los leídos salen de las dos formas fijas. Las
+    búsquedas anteriores a la forma fija no la tienen y no cuentan."""
     leidos, seguidos, cerradas = {}, {}, set()
     for b in sorted(busquedas, key=lambda b: (b["fecha_hora"], b["busqueda_id"]), reverse=True):
         for elemento in b["cobertura_limitaciones"].split(" | "):
@@ -997,7 +1016,7 @@ def detalles_de_bolsas(busquedas):
                 continue
             leidos.setdefault(bid, set()).update(re.findall(r"«([^»]*)»", m["leidos"]))
             seguidos.setdefault(bid, 0)
-            if bid in cerradas or m["pedidos"] == "0":
+            if bid in cerradas or m["pedidos"] in (None, "0"):
                 continue
             if (m["en"], m["peticion"]) == ("detalle", "1"):
                 seguidos[bid] += 1

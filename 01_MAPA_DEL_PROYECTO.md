@@ -16,11 +16,11 @@
 | 04 Preferencias | 1.12 | Sin llenar | `/configurar`, paso 4 (Preferencias): región, modalidad, paquetes objetivo y mínimo y exclusiones |
 | 05 Habilidades y roles | 1.1 | Sin llenar | `/configurar`, paso 5 (Habilidades y roles): matriz de evidencias y familias de roles desde 02 y 04 |
 | 06 Empresas | 1.11 | Sin llenar | `/configurar`, paso 7 (Empresas): fichas de las empresas objetivo |
-| 07 Método de búsqueda | 1.14 | Sin llenar | `/configurar`, paso 7 (Empresas): queda listo con la región de 04 y las fichas de 06 |
+| 07 Método de búsqueda | 1.15 | Sin llenar | `/configurar`, paso 7 (Empresas): queda listo con la región de 04 y las fichas de 06 |
 | 08 Evaluación | 1.14 | Sin llenar | `/configurar`, paso 5 (Habilidades y roles): queda listo con las condiciones de 04 y las familias de 05 |
 | 09 Generación de CV | 1.6 | Sin llenar | `/configurar`, paso 6 (CV base): color del CV |
 | 10 Tendencias | 1.1 | Sin llenar | `/configurar`, paso 8 (Registros): queda listo cuando existen los registros |
-| 11 Esquema de registros | 1.12 | Sin llenar | `/configurar`, paso 8 (Registros): crea los registros desde este esquema |
+| 11 Esquema de registros | 1.13 | Sin llenar | `/configurar`, paso 8 (Registros): crea los registros desde este esquema |
 
 **Orden sugerido:**
 

@@ -2805,6 +2805,13 @@ def listado_nav(termino, lugar, *tarjetas, remoto=False, total=None, corte=None,
             "tarjetas": list(tarjetas)}
 
 
+def detalle_nav(jid, **campos):
+    """El detalle de una vacante como lo agrega el agente al archivo de extracción."""
+    return {"url": f"{BOLSA_FICTICIA}/vacante/{jid}", "fecha_hora": "2026-12-05 10:40",
+            "texto": f"Descripción de la vacante {jid}. Requisitos: SQL.", "fecha": None, "ubicacion": None,
+            "sueldo": None, **campos}
+
+
 class ConExtraccion(CopiaFicticia):
     """Una copia con la bolsa BOL-01 por navegador, donde buscar.py se corre como proceso, sin red, con el archivo de
     extracción que escribe la prueba."""
@@ -2896,7 +2903,8 @@ class BolsaPorNavegador(ConExtraccion):
         # Una fecha que el agente no pudo fijar queda vacía; la remota lleva la modalidad del filtro con que se listó
         self.assertIsNone(r["vacantes"][1]["fecha_publicacion"])
         self.assertEqual(r["remotas_fuera_de_region"][0]["modalidad_literal"], "Remoto (filtro remoto de la bolsa)")
-        self.assertEqual((r["detalle"]["candidatas"], r["detalle"]["leidos"]), (3, 0))
+        self.assertEqual(r["detalle"], {"candidatas": 3, "anteriores": 0, "leidos": [],
+                                        "por_leer": ["101", "105", "102"], "corte": None})
         self.assertIn("[OK] BOL-01: 4/4 únicos; 2 en la región; remotas fuera de la región: 1", errores)
         self.assertIn("títulos: 2 encajan, 1 dudosa, 1 ruido", errores)
         self.assertIn("revisar título: 102 «Analista Comercial (Datos)»", errores)
@@ -3002,7 +3010,18 @@ class ExtraccionRechazada(ConExtraccion):
             "una URL con espacios": (con_tarjeta(url="https://bolsa.example/una vacante"), "listado 1, tarjeta 1",
                                      "url", como),
             "un listado sin URL http": (con_listado(url="bolsa.example/buscar"), "listado 1", "url", como),
-            "detalles que no son un objeto": (self.extraccion(bueno, detalles=[]), "detalles", como)}
+            "detalles que no son un objeto": (self.extraccion(bueno, detalles=[]), "detalles", como),
+            "un detalle sin texto": (self.extraccion(bueno, detalles={"101": detalle_nav("101", texto=" ")}),
+                                     "detalle 101", "texto", como),
+            "un detalle sin cuándo se leyó": (self.extraccion(bueno, detalles={"101": detalle_nav("101",
+                                                                                                   fecha_hora=None)}),
+                                              "detalle 101", "fecha_hora", como),
+            "un detalle con una fecha vacía": (self.extraccion(bueno, detalles={"101": detalle_nav("101", fecha="")}),
+                                               "detalle 101", "fecha", como),
+            "un detalle con un ID vacío": (self.extraccion(bueno, detalles={" ": detalle_nav("101")}), "detalle",
+                                           como),
+            "un corte de detalle desconocido": (self.extraccion(bueno, corte_detalle="cansancio"), "corte_detalle",
+                                                como)}
         for caso, (contenido, *textos) in casos.items():
             with self.subTest(caso):
                 self.assertRechaza(contenido, *textos)
@@ -3107,6 +3126,145 @@ class ListadosDeLaExtraccion(ConExtraccion):
                 r = self.correr_sin_red("BOL-01", "--extraccion", str(self.archivo(self.extraccion(*listados))))
                 self.assertEqual(r.returncode, 1, r.stderr)
                 self.assertIn("[FALLO] BOL-01: el archivo de extracción trae el listado 2", r.stderr)
+
+
+class DetalleDeLaExtraccion(ConExtraccion):
+    """Las dos vueltas de una bolsa por navegador: por_leer dice qué detalles abrir, y los que el agente agrega al
+    archivo de extracción salen leídos. Las dos son la misma orden, y cada salida se puede importar."""
+
+    SIN_REMOTO = preferencias([grupo("XA", ["Estado A"], ["Ciudad A1"])])
+
+    def setUp(self):
+        super().setUp()
+        self.copia(bloque_04=self.SIN_REMOTO)
+
+    @staticmethod
+    def listado(*tarjetas, **opciones):
+        return listado_nav("analista de datos", "Ciudad A1", *tarjetas, **opciones)
+
+    def con_estado(self, con=(), pendientes=()):
+        ruta = self.sesion / "estado.json"
+        ruta.write_text(json.dumps(estado_de_bolsas(self.dir, BOL_01=(con, pendientes, 0))), encoding="utf-8")
+        return ruta
+
+    def test_por_leer_pone_primero_las_pendientes_del_estado_luego_las_que_encajan_y_luego_las_dudosas(self):
+        listado = self.listado(
+            tarjeta_nav("201", "Analista Comercial (Datos)", "Ciudad A1", fecha="2026-12-04"),
+            tarjeta_nav("202", "Analista de datos", "Ciudad A1", fecha="2026-11-20"),
+            tarjeta_nav("203", "Analista de datos Jr.", "Ciudad A1"),
+            tarjeta_nav("204", "Analista de datos Sr.", "Ciudad A1", fecha="2026-12-03"),
+            tarjeta_nav("205", "Analista de Riesgos y Datos", "Ciudad A1", fecha="2026-11-05"),
+            tarjeta_nav("206", "Analista de datos BI", "Ciudad A1", fecha="2026-11-02"))
+        r, errores = self.buscar_con(self.extraccion(listado), "--estado",
+                                     str(self.con_estado(pendientes=["205", "206", "999"])))
+        # Las pendientes (206 encaja, 205 dudosa); las que encajan, de la más nueva a la más vieja y la que no tiene
+        # fecha al final; las dudosas
+        self.assertEqual(r["detalle"]["por_leer"], ["206", "205", "204", "202", "203", "201"])
+        self.assertEqual((r["detalle"]["candidatas"], r["detalle"]["anteriores"]), (6, 0))
+        self.assertIn(f"    por leer: 206 «Analista de datos BI» {BOLSA_FICTICIA}/vacante/206", errores)
+        self.assertIn("detalle: 0 leídos de 6 candidatas, 6 por leer", errores)
+
+    def test_por_leer_se_recorta_a_10_menos_los_detalles_ya_leidos_en_el_archivo(self):
+        tarjetas = [tarjeta_nav(str(300 + n), "Analista de datos", "Ciudad A1", fecha=f"2026-11-{n:02d}")
+                    for n in range(1, 13)]
+        r, _ = self.buscar_con(self.extraccion(self.listado(*tarjetas)))
+        self.assertEqual(r["detalle"]["por_leer"], [str(300 + n) for n in range(12, 2, -1)])
+
+        # La segunda vuelta, con tres detalles leídos: quedan 7 por leer en este pedido
+        leidos = {jid: detalle_nav(jid) for jid in ("312", "311", "310")}
+        r, _ = self.buscar_con(self.extraccion(self.listado(*tarjetas), detalles=leidos))
+        self.assertEqual(r["detalle"]["leidos"], ["310", "311", "312"])
+        self.assertEqual(r["detalle"]["por_leer"], [str(300 + n) for n in range(9, 2, -1)])
+
+        # Con los 10 leídos, el pedido terminó: las otras dos quedan pendientes para el siguiente
+        leidos = {str(300 + n): detalle_nav(str(300 + n)) for n in range(3, 13)}
+        r, errores = self.buscar_con(self.extraccion(self.listado(*tarjetas), detalles=leidos))
+        self.assertEqual((len(r["detalle"]["leidos"]), r["detalle"]["por_leer"]), (10, []))
+        self.assertEqual([v["estado_detalle"] for v in r["vacantes"][:2]], ["pendiente", "pendiente"])
+        self.assertIn("detalle: 10 leídos de 12 candidatas, 0 por leer", errores)
+        self.assertNotIn("por leer:", errores)
+
+    def test_el_tope_de_detalles_de_la_ficha_reemplaza_al_de_la_plantilla(self):
+        self.copia(bloque_04=self.SIN_REMOTO, bolsas={"BOL-01": ficha_bolsa("BOL-01", {
+            "adaptador": "navegador", "pais": "XA", "detalles": 3})})
+        tarjetas = [tarjeta_nav(str(300 + n), "Analista de datos", "Ciudad A1") for n in range(1, 6)]
+        r, _ = self.buscar_con(self.extraccion(self.listado(*tarjetas), detalles={"305": detalle_nav("305")}))
+        self.assertEqual(r["detalle"]["por_leer"], ["301", "302"])
+
+    def test_las_que_el_estado_da_con_detalle_o_evaluacion_salen_como_anteriores_sin_entrar_en_por_leer(self):
+        listado = self.listado(tarjeta_nav("401", "Analista de datos", "Ciudad A1"),
+                               tarjeta_nav("402", "Analista de datos Jr.", "Ciudad A1"))
+        r, errores = self.buscar_con(self.extraccion(listado), "--estado", str(self.con_estado(con=["401"])))
+        d = r["detalle"]
+        self.assertEqual((d["candidatas"], d["anteriores"], d["leidos"], d["por_leer"]), (1, 1, [], ["402"]))
+        self.assertEqual([v["estado_detalle"] for v in r["vacantes"]], ["anterior", "pendiente"])
+        self.assertIn("(1 con detalle o evaluación de búsquedas anteriores)", errores)
+
+    def test_los_detalles_del_archivo_salen_leidos_con_los_datos_del_anuncio(self):
+        listado = self.listado(tarjeta_nav("501", "Analista de datos", "Ciudad A1, Estado A", fecha="2026-12-01"),
+                               tarjeta_nav("502", "Analista de datos Jr.", "Ciudad A1", fecha="2026-11-30"),
+                               tarjeta_nav("503", "Analista de datos Sr.", "Ciudad A1", fecha="2026-11-29"))
+        detalles = {"501": detalle_nav("501", fecha="2026-12-02", ubicacion="Ciudad A1, Estado A, XA",
+                                       sueldo="$25,000 mensuales", url=f"{BOLSA_FICTICIA}/oferta/501?origen=lista"),
+                    "503": detalle_nav("503"),
+                    "999": detalle_nav("999")}
+        r, errores = self.buscar_con(self.extraccion(listado, detalles=detalles))
+        v501, v502, v503 = r["vacantes"]
+        self.assertEqual({k: v501[k] for k in ("descripcion", "fecha_publicacion", "ubicacion_detalle",
+                                               "sueldo_detalle", "estado_detalle", "motivo", "url_oficial")},
+                         {"descripcion": "Descripción de la vacante 501. Requisitos: SQL.",
+                          "fecha_publicacion": "2026-12-02", "ubicacion_detalle": "Ciudad A1, Estado A, XA",
+                          "sueldo_detalle": "$25,000 mensuales", "estado_detalle": "leido",
+                          "motivo": "En el listado oficial de la bolsa (07/BUS-VIGENCIA); detalle leído",
+                          "url_oficial": f"{BOLSA_FICTICIA}/vacante/501"})
+        # Sin los datos estructurados del anuncio, se conserva la fecha de la tarjeta
+        self.assertEqual((v503["estado_detalle"], v503["fecha_publicacion"], v503["sueldo_detalle"]),
+                         ("leido", "2026-11-29", None))
+        self.assertEqual((v502["estado_detalle"], v502["descripcion"]), ("pendiente", None))
+        # Un detalle que no es de una candidata no se usa, pero cuenta para el tope
+        self.assertEqual(r["detalle"], {"candidatas": 3, "anteriores": 0, "leidos": ["501", "503"],
+                                        "por_leer": ["502"], "corte": None})
+        self.assertIn("la extracción trae el detalle de 999, que no es una candidata de esta búsqueda: no se usa",
+                      r["revisar"])
+        self.assertIn("[OK] BOL-01", errores)
+        self.assertIn("detalle: 2 leídos de 3 candidatas, 1 por leer", errores)
+
+    def test_un_corte_en_el_detalle_entrega_lo_leido_con_la_cobertura_incompleta_y_nada_por_leer(self):
+        listado = self.listado(tarjeta_nav("601", "Analista de datos", "Ciudad A1"),
+                               tarjeta_nav("602", "Analista de datos Jr.", "Ciudad A1"))
+        for corte in ("captcha", "bloqueo", "tope"):
+            with self.subTest(corte):
+                r, errores = self.buscar_con(self.extraccion(listado, detalles={"601": detalle_nav("601")},
+                                                             corte_detalle=corte))
+                self.assertFalse(r["completa"])
+                self.assertEqual(r["detalle"], {"candidatas": 2, "anteriores": 0, "leidos": ["601"], "por_leer": [],
+                                                "corte": {"tipo": corte, "en": "detalle"}})
+                self.assertIn("[INCOMPLETA] BOL-01", errores)
+                self.assertIn(f"detalle: 1 leídos de 2 candidatas, 0 por leer; corte: {corte} en el detalle", errores)
+
+    def test_un_captcha_o_un_bloqueo_en_el_listado_termina_la_bolsa_sin_nada_por_leer(self):
+        for corte in ("captcha", "bloqueo"):
+            with self.subTest(corte):
+                r, errores = self.buscar_con(self.extraccion(self.listado(
+                    tarjeta_nav("701", "Analista de datos", "Ciudad A1"), total=30, corte=corte)))
+                self.assertFalse(r["completa"])
+                self.assertEqual((r["detalle"]["por_leer"], r["detalle"]["corte"]),
+                                 ([], {"tipo": corte, "en": "listado"}))
+                self.assertEqual(r["vacantes"][0]["estado_detalle"], "pendiente")
+                self.assertIn(f"corte: {corte} en el listado", errores)
+
+    def test_el_tope_de_un_listado_deja_la_cobertura_incompleta_y_sigue_con_el_detalle(self):
+        r, _ = self.buscar_con(self.extraccion(self.listado(
+            tarjeta_nav("801", "Analista de datos", "Ciudad A1"), total=90, paginas=3, corte="tope")))
+        self.assertFalse(r["completa"])
+        self.assertEqual((r["detalle"]["por_leer"], r["detalle"]["corte"]),
+                         (["801"], {"tipo": "tope", "en": "listado"}))
+
+    def test_un_bloqueo_en_el_detalle_pesa_mas_que_el_tope_de_un_listado(self):
+        r, _ = self.buscar_con(self.extraccion(self.listado(
+            tarjeta_nav("901", "Analista de datos", "Ciudad A1"), total=90, paginas=3, corte="tope"),
+            corte_detalle="bloqueo"))
+        self.assertEqual((r["detalle"]["por_leer"], r["detalle"]["corte"]), ([], {"tipo": "bloqueo", "en": "detalle"}))
 
 
 class SalidaEnUtf8(ConPortalFalso):

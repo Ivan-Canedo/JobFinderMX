@@ -39,10 +39,14 @@ Una bolsa por navegador («adaptador»: «navegador») no se lee de la red: el a
 escribe lo que leyó en un archivo de extracción, que se pasa con --extraccion junto con un solo ID BOL- (ADR 0017).
 El script lo lee en lugar de la red, con las mismas consultas, la misma clasificación por título, el mismo
 rendimiento y el mismo reparto por región que una bolsa por script; un listado que falta o que se cortó deja la
-cobertura incompleta. Un archivo que no se puede leer, mal formado, de otra versión, de otra bolsa o de otra copia
-termina con código 2. Nombrada sin --extraccion, la bolsa sale como [FALLO]; sin IDs, se salta y una línea al final
-la nombra, porque se pide aparte con `/bolsas`. Solo se usan rutas que permite el robots.txt del sitio, sin cookies ni
-credenciales. El JSON va a --salida o a stdout, con las empresas en
+cobertura incompleta. Las candidatas con detalle en el archivo salen leídas; las que el estado da con detalle o
+evaluación, como «anterior», y el detalle de la bolsa dice en por_leer cuáles abre ahora el agente: las pendientes del
+estado, las que encajan y las dudosas, de la más nueva a la más vieja, hasta 10 (o los «detalles» de la ficha) menos
+los ya leídos. Un corte en el listado o en el detalle se entrega con lo leído y la cobertura incompleta; tras un
+captcha, un bloqueo o un corte en el detalle, no queda nada por leer. Un archivo que no se puede leer, mal formado, de
+otra versión, de otra bolsa o de otra copia termina con código 2. Nombrada sin --extraccion, la bolsa sale como
+[FALLO]; sin IDs, se salta y una línea al final la nombra, porque se pide aparte con `/bolsas`. Solo se usan rutas que
+permite el robots.txt del sitio, sin cookies ni credenciales. El JSON va a --salida o a stdout, con las empresas en
 «empresas» y las bolsas en «bolsas»; el resumen y las líneas «revisar», a stderr. El script no evalúa ni escribe en los
 registros: entrega los datos para los pasos 4-9 de 07/BUS-PASOS. Solo biblioteca estándar.
 """
@@ -62,7 +66,7 @@ import urllib.parse
 import urllib.request
 from zoneinfo import ZoneInfo
 
-VERSION = "1.3"
+VERSION = "1.4"
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36"
 
 
@@ -1846,8 +1850,9 @@ FRENO = 2
 
 
 def leer_estado(ruta, raiz):
-    """{BOL-ID: {"con_detalle": set de job IDs, "bloqueos": n}} del JSON de estado, que debe ser de esta copia. Si no
-    se puede leer, no tiene su forma o es de otra copia, termina con código 2 sin buscar nada."""
+    """{BOL-ID: {"con_detalle": set de job IDs, "pendientes": set de job IDs, "bloqueos": n}} del JSON de estado, que
+    debe ser de esta copia. Si no se puede leer, no tiene su forma o es de otra copia, termina con código 2 sin buscar
+    nada."""
     como_se_genera = ("genéralo de nuevo con `.venv/bin/python -I herramientas/registros.py estado-bolsas` "
                       "(07/BUS-PASOS)")
     try:
@@ -1872,7 +1877,8 @@ def leer_estado(ruta, raiz):
                 and type(b.get("bloqueos_seguidos")) is int and b["bloqueos_seguidos"] >= 0):
             error(f"--estado: {ruta}, {bid}: debe tener con_detalle_o_evaluacion y pendientes, listas de job IDs como "
                   f"texto, y bloqueos_seguidos, un entero desde 0; {como_se_genera}.")
-        leido[bid] = {"con_detalle": set(b["con_detalle_o_evaluacion"]), "bloqueos": b["bloqueos_seguidos"]}
+        leido[bid] = {"con_detalle": set(b["con_detalle_o_evaluacion"]), "pendientes": set(b["pendientes"]),
+                      "bloqueos": b["bloqueos_seguidos"]}
     return leido
 
 
@@ -2079,6 +2085,16 @@ CAMPOS_DE_LA_TARJETA = {
     "url": (es_url, "la URL de su anuncio, http(s) y sin espacios")}
 
 
+CAMPOS_DEL_DETALLE = {
+    "url": (es_url, "la URL del anuncio, http(s) y sin espacios"),
+    "fecha_hora": (texto_lleno, "cuándo se leyó, AAAA-MM-DD HH:MM"),
+    "texto": (texto_lleno, "el texto del anuncio"),
+    "fecha": (lambda x: x is None or (x != "" and fecha_o_vacia(x)), "la fecha de publicación AAAA-MM-DD, o null si "
+              "el anuncio no la trae"),
+    "ubicacion": (texto_o_nada, "la ubicación literal del anuncio, o null si no la trae"),
+    "sueldo": (texto_o_nada, "el sueldo literal del anuncio, o null si no lo trae")}
+
+
 def campo_que_falla(x, campos):
     """El mensaje del primer campo de x que no cumple su prueba, o None."""
     if not isinstance(x, dict):
@@ -2134,6 +2150,14 @@ def leer_extraccion(ruta, bid, raiz):
                 rechazar(f"listado {n}, tarjeta {m}: {falla}")
     if not isinstance(x.get("detalles"), dict):
         rechazar("debe traer detalles, un objeto (vacío si no se leyó ningún detalle)")
+    for jid, d in x["detalles"].items():
+        if not texto_lleno(jid):
+            rechazar("detalles: cada detalle va con el ID de su vacante en la bolsa")
+        falla = campo_que_falla(d, CAMPOS_DEL_DETALLE)
+        if falla:
+            rechazar(f"detalle {jid}: {falla}")
+    if x.setdefault("corte_detalle", None) not in (None, *CORTES):
+        rechazar(f"corte_detalle debe ser null si la lectura de detalles no se cortó, o {', '.join(CORTES)}")
     return x
 
 
@@ -2166,10 +2190,57 @@ def listados_de_la_extraccion(extraccion, pais, terminos, consultas):
     return por_consulta
 
 
+NAV_DETALLES = 10  # detalles por pedido, salvo «detalles» en la ficha de la bolsa (06/CAT-BOLSAS)
+
+
+def nav_leer_detalle(v, d):
+    """Aplica a la vacante el detalle que el agente leyó: el texto del anuncio en descripcion y, si el anuncio los
+    trae, su fecha de publicación, su ubicación y su sueldo, como el detalle de una bolsa por script. url_oficial
+    sigue siendo la de la tarjeta, para que la vacante no cambie de URL entre una búsqueda con detalle y otra sin él."""
+    v.update(descripcion=d["texto"], fecha_publicacion=d["fecha"] or v["fecha_publicacion"],
+             ubicacion_detalle=d["ubicacion"], sueldo_detalle=d["sueldo"], estado_detalle="leido",
+             motivo="En el listado oficial de la bolsa (07/BUS-VIGENCIA); detalle leído")
+
+
+def nav_corte(cortes_del_listado, corte_del_detalle):
+    """El corte de la bolsa, {"tipo", "en"}, o None. Un captcha o un bloqueo pesa más que un tope, y en el mismo
+    tipo, el del listado más que el del detalle."""
+    cortes = [(c, "listado") for c in cortes_del_listado] + ([(corte_del_detalle, "detalle")]
+                                                             if corte_del_detalle else [])
+    if not cortes:
+        return None
+    tipo, en = min(cortes, key=lambda c: (c[0] == "tope", c[1] == "detalle"))
+    return {"tipo": tipo, "en": en}
+
+
+def nav_detalle(r, candidatas, previo, detalles, tope, corte):
+    """El detalle de la bolsa: aplica los detalles del archivo a sus candidatas, entrega como «anterior» las que el
+    estado da con detalle o evaluación y elige las que el agente abre ahora (por_leer): las demás, con las pendientes
+    del estado primero, después las que encajan y luego las dudosas, de la más nueva a la más vieja, hasta el tope
+    menos los detalles ya leídos. Nada por leer si la bolsa se cortó por un captcha o un bloqueo, o en el detalle."""
+    por_id = {v["job_id"]: v for v in candidatas}
+    for jid, d in detalles.items():
+        if jid in por_id:
+            nav_leer_detalle(por_id[jid], d)
+        else:
+            r["revisar"].append(f"la extracción trae el detalle de {jid}, que no es una candidata de esta búsqueda: "
+                                "no se usa")
+    leidas = [v for v in candidatas if v["estado_detalle"] == "leido"]
+    sin_detalle = marcar_anteriores(r, [v for v in candidatas if v["estado_detalle"] != "leido"], previo)
+    por_leer = sorted(sin_detalle, key=lambda v: v["fecha_publicacion"] or "", reverse=True)
+    por_leer.sort(key=lambda v: (v["job_id"] not in previo["pendientes"], v["clasificacion_titulo"] != "encaja"))
+    if corte and (corte["tipo"] != "tope" or corte["en"] == "detalle"):
+        por_leer = []
+    r["detalle"] = {"candidatas": len(leidas) + len(sin_detalle), "anteriores": r["detalle"]["anteriores"],
+                    "leidos": [v["job_id"] for v in leidas],
+                    "por_leer": [v["job_id"] for v in por_leer[:max(0, tope - len(detalles))]], "corte": corte}
+
+
 def navegador(bid, conf, pref, familias, remotas, previo):
     """Adaptador de una bolsa por navegador (06/CAT-BOLSAS): las mismas consultas que una bolsa por script, leídas del
     archivo de extracción (previo["extraccion"]) en el orden de la búsqueda, sin ninguna petición de red. Una consulta
-    que el archivo no trae, o cortada, deja la cobertura incompleta."""
+    que el archivo no trae, o un corte en el listado o en el detalle, deja la cobertura incompleta. Fuera de una
+    exploración, el detalle de la bolsa dice qué detalles abrir (nav_detalle)."""
     extraccion = previo["extraccion"]
     if extraccion is None:
         raise Fallo("es una bolsa por navegador: el script no la lee de la red. Se busca con `/bolsas`, que la recorre "
@@ -2179,8 +2250,8 @@ def navegador(bid, conf, pref, familias, remotas, previo):
     por_consulta = listados_de_la_extraccion(extraccion, pais, terminos, consultas)
     r = resultado_bolsa(bid, "Listado leído con el navegador del agente (--extraccion), por término de búsqueda y lugar"
                         + (", en exploración de términos" if explorar else ""), list(terminos.values()))
-    r["detalle"] = None if explorar else {"candidatas": 0, "anteriores": 0, "pedidos": 0, "leidos": 0, "bloqueo": None,
-                                          "freno": None}
+    # marcar_anteriores() cuenta las candidatas y las anteriores en el detalle; nav_detalle() le da su forma
+    r["detalle"] = None if explorar else {"candidatas": 0, "anteriores": 0}
     recorrido = RecorridoDeBolsa(r, pref, familias, terminos)
     incompleta = False
     for termino, lugar, remoto in consultas:
@@ -2198,13 +2269,15 @@ def navegador(bid, conf, pref, familias, remotas, previo):
         recorrido.sumar(termino, nombre, remoto, l["tarjetas"], l["total"],
                         f"«{nombre}», {donde(pais, lugar, remoto)}: GET {l['url']}, {paginas}{cortado}", cortado,
                         lambda t: nav_vacante(pref, bid, pais, t, remoto, l["url"]))
-    if incompleta:
+    # Una exploración no lee detalles: su corte no cuenta
+    if incompleta or (extraccion["corte_detalle"] and not explorar):
         r["completa"] = False
     r["remotas_revision"] = sin_remoto or f"Filtro remoto de la bolsa en todo {pais}, " + "; ".join(
         recorrido.revisadas)
     candidatas = recorrido.cerrar()
     if not explorar:
-        marcar_anteriores(r, candidatas, previo)
+        corte = nav_corte([l["corte"] for l in por_consulta.values() if l["corte"]], extraccion["corte_detalle"])
+        nav_detalle(r, candidatas, previo, extraccion["detalles"], conf.get("detalles", NAV_DETALLES), corte)
     return r
 
 
@@ -2589,10 +2662,15 @@ def informar(fid, r, explorar=False):
         d = r["detalle"]
         if d.get("freno"):
             detalle = f"; detalle: freno activo, ninguno pedido de {d['candidatas']} pendientes: {d['freno']}"
+        elif "por_leer" in d:
+            detalle = (f"; detalle: {len(d['leidos'])} leídos de {d['candidatas']} candidatas, "
+                       f"{len(d['por_leer'])} por leer")
         else:
             detalle = f"; detalle: {d['leidos']} leídos de {d['candidatas']} candidatas"
         if d.get("anteriores"):
             detalle += f" ({d['anteriores']} con detalle o evaluación de búsquedas anteriores)"
+        if d.get("corte"):
+            detalle += f"; corte: {d['corte']['tipo']} en el {d['corte']['en']}"
     inicio = f"    entregado, {estado.lower()}:" if "error" in r else f"[{estado}] {fid}:"
     print(f"{inicio} {cuenta} únicos; {en_region} en la región; remotas fuera de la región: "
           f"{len(r['remotas_fuera_de_region'])} ({r['remotas_revision']}){titulos}{detalle}", file=sys.stderr)
@@ -2606,6 +2684,11 @@ def informar(fid, r, explorar=False):
                   f"{n['candidatas']} candidatas", file=sys.stderr)
         return
     imprimir_revisar(r["vacantes"] + r["remotas_fuera_de_region"])
+    # Los detalles que el agente abre ahora, en su orden (bolsa por navegador)
+    if r.get("detalle") and r["detalle"].get("por_leer"):
+        por_id = {v["job_id"]: v for v in r["vacantes"] + r["remotas_fuera_de_region"]}
+        for jid in r["detalle"]["por_leer"]:
+            print(f"    por leer: {jid} «{por_id[jid]['titulo']}» {por_id[jid]['url_oficial']}", file=sys.stderr)
 
 
 def buscar_empresa(eid, ficha, pref, remotas):
@@ -2733,8 +2816,8 @@ def main():
     for fid in sorted(pedidas, key=lambda i: i in bolsas):
         es_bolsa = fid in bolsas
         try:
-            previo = {"con_detalle": set(), "bloqueos": 0, **estado.get(fid, {}), "sin_freno": a.sin_freno,
-                      "explorar": explorar, "extraccion": extraccion}
+            previo = {"con_detalle": set(), "pendientes": set(), "bloqueos": 0, **estado.get(fid, {}),
+                      "sin_freno": a.sin_freno, "explorar": explorar, "extraccion": extraccion}
             r = (buscar_bolsa(fid, bolsas[fid], pref, not a.sin_remotas, previo) if es_bolsa
                  else buscar_empresa(fid, empresas[fid], pref, not a.sin_remotas))
         except Fallo as e:
