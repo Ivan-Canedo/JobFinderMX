@@ -8,6 +8,8 @@ Uso:
                                       [--copia CARPETA]
     python3 -I herramientas/buscar.py BOL-ID --extraccion ARCHIVO [--estado ESTADO.json] [--salida archivo.json]
                                       [--sin-remotas] [--copia CARPETA]
+    python3 -I herramientas/buscar.py BOL-ID --extraccion ARCHIVO --explorar TERMINO [TERMINO ...]
+                                      [--salida archivo.json] [--sin-remotas] [--copia CARPETA]
 
 Las empresas y las bolsas se nombran por su ID de 06; por defecto, todas las de sus catálogos (CAT-EMPRESAS y
 CAT-BOLSAS). La región, el alcance del remoto y la zona horaria salen del bloque de 04/PREF-UBICACION; la plataforma,
@@ -44,11 +46,13 @@ evaluación, como «anterior», y el detalle de la bolsa dice en por_leer cuále
 estado, las que encajan y las dudosas, de la más nueva a la más vieja, hasta 10 (o los «detalles» de la ficha) menos
 los ya leídos. Un corte en el listado o en el detalle se entrega con lo leído y la cobertura incompleta; tras un
 captcha, un bloqueo o un corte en el detalle, no queda nada por leer. Un archivo que no se puede leer, mal formado, de
-otra versión, de otra bolsa o de otra copia termina con código 2. Nombrada sin --extraccion, la bolsa sale como
-[FALLO]; sin IDs, se salta y una línea al final la nombra, porque se pide aparte con `/bolsas`. Solo se usan rutas que
-permite el robots.txt del sitio, sin cookies ni credenciales. El JSON va a --salida o a stdout, con las empresas en
-«empresas» y las bolsas en «bolsas»; el resumen y las líneas «revisar», a stderr. El script no evalúa ni escribe en los
-registros: entrega los datos para los pasos 4-9 de 07/BUS-PASOS. Solo biblioteca estándar.
+otra versión, de otra bolsa o de otra copia termina con código 2. Con --explorar, el archivo trae los listados de
+los términos explorados y la salida es la de una exploración, sin por_leer; un archivo con un término que no es de
+los explorados también termina con código 2. Nombrada sin --extraccion, la bolsa sale como [FALLO]; sin IDs, se
+salta y una línea al final la nombra, porque se pide aparte con `/bolsas`. Solo se usan rutas que permite el
+robots.txt del sitio, sin cookies ni credenciales. El JSON va a --salida o a stdout, con las empresas en «empresas» y
+las bolsas en «bolsas»; el resumen y las líneas «revisar», a stderr. El script no evalúa ni escribe en los registros:
+entrega los datos para los pasos 4-9 de 07/BUS-PASOS. Solo biblioteca estándar.
 """
 import argparse
 import collections
@@ -66,7 +70,7 @@ import urllib.parse
 import urllib.request
 from zoneinfo import ZoneInfo
 
-VERSION = "1.4"
+VERSION = "1.5"
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36"
 
 
@@ -2105,10 +2109,11 @@ def campo_que_falla(x, campos):
     return None
 
 
-def leer_extraccion(ruta, bid, raiz):
+def leer_extraccion(ruta, bid, raiz, explorar=None):
     """El archivo de extracción de la bolsa bid, escrito por el agente en esta copia. Si no se puede leer, no tiene
     su formato, su versión o su forma, o es de otra bolsa o de otra copia, termina con código 2 sin buscar nada, con
-    un mensaje que dice cómo corregirlo."""
+    un mensaje que dice cómo corregirlo. En una exploración (explorar: {slug: término}), también si trae un término
+    que no es de los explorados."""
     como = "escríbelo de nuevo con la forma de 07/BUS-ACCESO-CODE («Archivo de extracción»)"
 
     def rechazar(motivo):
@@ -2148,6 +2153,18 @@ def leer_extraccion(ruta, bid, raiz):
             falla = campo_que_falla(t, CAMPOS_DE_LA_TARJETA)
             if falla:
                 rechazar(f"listado {n}, tarjeta {m}: {falla}")
+    if explorar:
+        # Un término escrito de dos formas («Analista BI», «analista bi») se nombra una vez, como lo escribió primero
+        sobran = {}
+        for l in x["listados"]:
+            if slug(l["termino"]) not in explorar:
+                sobran.setdefault(slug(l["termino"]), l["termino"])
+        sobran = list(sobran.values())
+        if sobran:
+            error(f"--extraccion: {ruta} trae listados de {', '.join(f'«{t}»' for t in sobran)}, que no "
+                  f"{'es un término explorado' if len(sobran) == 1 else 'son términos explorados'} (--explorar: "
+                  f"{', '.join(f'«{t}»' for t in explorar.values())}); corre la orden con --explorar y los términos "
+                  "que el agente listó en la bolsa, o pasa el archivo de extracción de esta exploración.")
     if not isinstance(x.get("detalles"), dict):
         rechazar("debe traer detalles, un objeto (vacío si no se leyó ningún detalle)")
     for jid, d in x["detalles"].items():
@@ -2797,7 +2814,7 @@ def main():
         if not (len(a.ids) == 1 and pedidas[0] in bolsas):
             ap.error(f"--extraccion trae lo que el agente leyó en una sola bolsa: nombra su ID BOL- de 06 antes de "
                      f"--extraccion (hay: {', '.join(bolsas) or 'ninguna'})")
-        extraccion = leer_extraccion(a.extraccion, pedidas[0], RAIZ)
+        extraccion = leer_extraccion(a.extraccion, pedidas[0], RAIZ, explorar)
     # Sin IDs, la búsqueda normal no recorre las bolsas por navegador: se piden aparte (ADR 0017)
     saltadas = [] if a.ids else por_navegador(bolsas)
     pedidas = [i for i in pedidas if i not in saltadas]

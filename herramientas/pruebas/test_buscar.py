@@ -3128,6 +3128,91 @@ class ListadosDeLaExtraccion(ConExtraccion):
                 self.assertIn("[FALLO] BOL-01: el archivo de extracción trae el listado 2", r.stderr)
 
 
+class ExploracionConLaExtraccion(ConExtraccion):
+    """--explorar con --extraccion: el agente lista en la bolsa los términos explorados y el script reporta su
+    rendimiento, sin por_leer y sin registrar nada (07/BUS-BOLSAS)."""
+
+    TERMINOS = ExploracionDeTerminos.TERMINOS
+
+    def explorados(self, **cambios):
+        """Una extracción de «Analista BI» y «ciencia de datos», en todo XA con el filtro remoto y en Ciudad A1."""
+        return self.extraccion(
+            listado_nav("Analista BI", None, tarjeta_nav("102", "Analista BI Sr.", "Ciudad A1, Estado A"),
+                        remoto=True),
+            listado_nav("analista bi", "Ciudad A1", tarjeta_nav("101", "Analista BI", "Ciudad A1, Estado A"),
+                        tarjeta_nav("102", "Analista BI Sr.", "Ciudad A1, Estado A"),
+                        tarjeta_nav("104", "Analista BI", "Ciudad Y, Estado Y"),
+                        tarjeta_nav("105", "Recepcionista", "Ciudad A1, Estado A")),
+            listado_nav("ciencia de datos", None, remoto=True),
+            listado_nav("ciencia de datos", "Ciudad A1",
+                        tarjeta_nav("103", "Científico de datos", "Ciudad A1, Estado A")), **cambios)
+
+    def test_reporta_el_rendimiento_de_cada_termino_explorado_sin_por_leer(self):
+        self.copia()
+        salida = self.correr_sin_red("BOL-01", "--extraccion", str(self.archivo(self.explorados(
+            detalles={"101": detalle_nav("101")}, corte_detalle="captcha"))), "--explorar", "Analista BI",
+            "ciencia de datos")
+        self.assertEqual(salida.returncode, 0, salida.stderr)
+        errores, res = salida.stderr, json.loads(salida.stdout)
+        self.assertEqual(res["exploracion"], {"bolsa_id": "BOL-01", "terminos": ["Analista BI", "ciencia de datos"]})
+        [r] = res["bolsas"]
+        self.assertEqual(r["terminos"], ["Analista BI", "ciencia de datos"])
+        # Las mismas cuentas que la exploración en OCC: 102 viene en dos listados; 104 encaja fuera de la región;
+        # «Científico de datos» no trae «ciencia»: ruido
+        self.assertEqual(r["rendimiento"], {
+            "Analista BI": {"traidas": 4, "encajan": 3, "dudosas": 0, "candidatas": 2},
+            "ciencia de datos": {"traidas": 1, "encajan": 0, "dudosas": 0, "candidatas": 0}})
+        # Sin detalle ni por_leer: los detalles y el corte del detalle de la extracción no cuentan
+        self.assertIsNone(r["detalle"])
+        self.assertTrue(r["completa"])
+        self.assertTrue(all(v["estado_detalle"] == "pendiente" for v in r["vacantes"] + r["remotas_fuera_de_region"]))
+        self.assertIn("en exploración de términos", r["acceso"])
+        self.assertIn("Exploración de términos en BOL-01", errores)
+        self.assertIn("    «Analista BI»: 4 traídas, 3 encajan, 0 dudosas, 2 candidatas", errores)
+        self.assertIn("    «ciencia de datos»: 1 traídas, 0 encajan, 0 dudosas, 0 candidatas", errores)
+        self.assertNotIn("por leer", errores)
+        self.assertNotIn("por_leer", salida.stdout)
+        self.assertNotIn("revisar vigencia", errores)
+
+    def test_un_corte_en_el_listado_entrega_lo_listado_sin_fallo(self):
+        self.copia()
+        r, errores = self.buscar_con(self.extraccion(
+            listado_nav("analista bi", None, tarjeta_nav("102", "Analista BI Sr.", "Ciudad A1, Estado A"), remoto=True),
+            listado_nav("analista bi", "Ciudad A1", total=30, corte="captcha")), "--explorar", "analista bi")
+        self.assertFalse(r["completa"])
+        self.assertIsNone(r["detalle"])
+        self.assertEqual(r["rendimiento"]["analista bi"]["traidas"], 1)
+        self.assertNotIn("[FALLO]", errores)
+        self.assertIn("[INCOMPLETA] BOL-01", errores)
+
+    def test_un_termino_explorado_sin_listado_deja_la_cobertura_incompleta(self):
+        self.copia()
+        r, errores = self.buscar_con(self.extraccion(listado_nav("analista bi", None, remoto=True),
+                                                     listado_nav("analista bi", "Ciudad A1")),
+                                     "--explorar", "analista bi", "ciencia de datos")
+        self.assertFalse(r["completa"])
+        self.assertIn("la extracción no trae el listado de «ciencia de datos», en ciudad-a1", errores)
+        self.assertIn("    «ciencia de datos»: 0 traídas", errores)
+
+    def test_rechaza_una_extraccion_cuyos_terminos_no_son_los_explorados(self):
+        self.copia()
+        casos = {"los de 05": (self.extraccion(listado_nav("analista de datos", "Ciudad A1")),
+                               ("Analista BI",), "«analista de datos»"),
+                 "uno de más": (self.explorados(), ("analista bi",), "«ciencia de datos»"),
+                 "dos de más": (self.explorados(), ("cocinero",), "«Analista BI», «ciencia de datos»")}
+        for caso, (extraccion, explorados, sobrante) in casos.items():
+            with self.subTest(caso):
+                r = self.correr_sin_red("BOL-01", "--extraccion", str(self.archivo(extraccion)), "--explorar",
+                                        *explorados)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertEqual(r.stdout, "")
+                self.assertIn("--extraccion: ", r.stderr)
+                self.assertIn(sobrante, r.stderr)
+                self.assertIn("no son términos explorados" if "», «" in sobrante else "no es un término explorado",
+                              r.stderr)
+                self.assertIn(f"(--explorar: {', '.join(f'«{t}»' for t in explorados)})", r.stderr)
+
+
 class DetalleDeLaExtraccion(ConExtraccion):
     """Las dos vueltas de una bolsa por navegador: por_leer dice qué detalles abrir, y los que el agente agrega al
     archivo de extracción salen leídos. Las dos son la misma orden, y cada salida se puede importar."""

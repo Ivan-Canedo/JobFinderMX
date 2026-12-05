@@ -1769,9 +1769,10 @@ class ImportarBolsaPorNavegador(CopiaFicticia):
                                            modulo_06_con_fichas({}, {"BOL-01": bolsa}), test_buscar.modulo_05(TERMINOS))
         self.ok("crear")
 
-    def buscar(self, *listados, detalles=None, corte_detalle=None, fecha_hora="2026-12-05 10:30"):
-        """Corre buscar.py de la copia, sin red, con un archivo de extracción de esos listados y detalles; devuelve
-        la ruta de su salida, con la fecha_hora dada para que cada búsqueda sea distinta."""
+    def buscar(self, *listados, detalles=None, corte_detalle=None, fecha_hora="2026-12-05 10:30", explorar=()):
+        """Corre buscar.py de la copia, sin red, con un archivo de extracción de esos listados y detalles, y con
+        --explorar si se dan términos; devuelve la ruta de su salida, con la fecha_hora dada para que cada búsqueda
+        sea distinta."""
         extraccion = {"formato": "extraccion-bolsa", "version": 1, "bolsa_id": "BOL-01", "copia": str(self.dir),
                       "fecha_hora": fecha_hora, "listados": list(listados), "detalles": detalles or {},
                       "corte_detalle": corte_detalle}
@@ -1780,7 +1781,8 @@ class ImportarBolsaPorNavegador(CopiaFicticia):
         entrada.write_text(json.dumps(extraccion, ensure_ascii=False), encoding="utf-8")
         r = subprocess.run([sys.executable, "-I", "-B", "-c", test_buscar.SIN_RED,
                             str(self.dir / "herramientas" / "buscar.py"), "BOL-01", "--extraccion", str(entrada),
-                            "--salida", str(salida)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+                            "--salida", str(salida), *(("--explorar", *explorar) if explorar else ())],
+                           capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         datos = json.loads(salida.read_text(encoding="utf-8"))
         datos["fecha_hora"] = fecha_hora
@@ -1794,6 +1796,20 @@ class ImportarBolsaPorNavegador(CopiaFicticia):
         ruta.write_text(json.dumps(decisiones, ensure_ascii=False), encoding="utf-8")
         r = self.correr("importar", str(salida), str(ruta))
         self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_rechaza_la_salida_de_una_exploracion_por_navegador(self):
+        salida = self.buscar(test_buscar.listado_nav("analista bi", "Ciudad A1", test_buscar.tarjeta_nav(
+            "101", "Analista de datos BI", "Ciudad A1, Estado A")), explorar=("analista bi",))
+        self.assertIn("exploracion", json.loads(salida.read_text(encoding="utf-8")))
+        decisiones = self.sesion / "decisiones.json"
+        decisiones.write_text(json.dumps({"solicitud_alcance": "BOL-01", "recursos_versiones": "07 v1.16",
+                                          "no_revisado_pendientes": "Ninguno", "revisar": {"BOL-01": {}}}),
+                              encoding="utf-8")
+        r = self.correr("importar", str(salida), str(decisiones))
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("exploración de términos en BOL-01", r.stderr)
+        self.assertEqual(self.leer("busquedas"), [])
+        self.assertEqual(self.leer("vacantes"), [])
 
     def test_registra_las_candidatas_como_bolsa_de_empleo_y_quedan_pendientes_del_detalle(self):
         tarjeta = test_buscar.tarjeta_nav

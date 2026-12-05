@@ -1,6 +1,6 @@
 # 07 — Método de búsqueda
 
-**Versión:** 1.15 — 2026-12-05 — Bolsas por navegador: el script dice qué detalles abrir (`por_leer`), lee los que el agente agrega al archivo de extracción y entrega los cortes con lo leído; nueva forma fija del detalle de una bolsa (BUS-ACCESO-CODE, BUS-REGISTRO).
+**Versión:** 1.16 — 2026-12-05 — Bolsas por navegador: exploración de términos con el archivo de extracción (`--explorar` con `--extraccion`), que rechaza los términos que no son los explorados (BUS-ACCESO-CODE, BUS-BOLSAS).
 **Estado:** método de la plantilla. Queda listo con la región de 04 y las fichas de 06, en el paso 7 de `/configurar` (Empresas).
 
 ## BUS-ALCANCE — Responsabilidad
@@ -50,6 +50,8 @@ python3 -I herramientas/buscar.py [EMP-ID | BOL-ID ...] [--salida archivo.json] 
 python3 -I herramientas/buscar.py BOL-ID --explorar TERMINO [TERMINO ...] [--salida archivo.json] [--sin-remotas]
 python3 -I herramientas/buscar.py BOL-ID --extraccion extraccion.json [--estado estado.json] [--salida archivo.json]
                                   [--sin-remotas]
+python3 -I herramientas/buscar.py BOL-ID --extraccion extraccion.json --explorar TERMINO [TERMINO ...]
+                                  [--salida archivo.json] [--sin-remotas]
 ```
 
 - **Empresas:** por su ID de 06; sin IDs, todas las del catálogo. `--help` lista las plataformas con adaptador.
@@ -78,6 +80,7 @@ python3 -I herramientas/buscar.py BOL-ID --extraccion extraccion.json [--estado 
   - **Cobertura:** las consultas se leen en el orden de la búsqueda, las remotas primero. Un listado que el archivo no trae queda sin revisar, con su línea «revisar», y uno cortado lo dice en su consulta; los dos dejan la cobertura incompleta. Un listado que no es una consulta de la búsqueda, o repetido, deja la bolsa como `[FALLO]`.
   - **Rechazo:** un archivo que no se puede leer, mal formado, de otra versión, de otra bolsa o de otra copia termina con código 2 sin buscar nada, y el mensaje dice cómo corregirlo.
   - **Dos vueltas, la misma orden:** el agente corre el script con el archivo de los listados y `--estado`, abre los detalles de `por_leer`, los agrega a `detalles` y lo corre otra vez. Cada salida se puede importar: si la bolsa se cortó, se importa la que haya.
+  - **Exploración de términos** (BUS-BOLSAS): con `--explorar`, el agente lista en la bolsa los términos explorados en lugar de los de 05, en los mismos lugares, y el archivo trae solo esos listados. El script reporta el rendimiento de cada término con la misma línea que en una bolsa por script, sin `por_leer` y con el marcador `exploracion`, que `registros.py importar` rechaza; los `detalles` y el `corte_detalle` del archivo no cuentan. Un archivo con un término que no es de los explorados termina con código 2 y lo dice.
   - **`por_leer`:** las candidatas que siguen sin detalle, ni en el estado ni en el archivo. Van primero las pendientes del estado, después las que encajan y luego las dudosas; en cada grupo, de la más nueva a la más vieja, con las que no tienen fecha al final. La lista se recorta a 10 (o a `detalles` de la ficha, 06/CAT-BOLSAS) menos los detalles que el archivo ya trae; las que no alcanzan quedan pendientes para el siguiente pedido. Las que el estado da con detalle o evaluación salen como `anterior`, sin entrar en ella. En pantalla, una línea «por leer» por vacante, con su ID, su título y su URL, en ese orden.
   - **Leídas:** una candidata con detalle en el archivo sale `leido`, con el texto del anuncio en `descripcion` y, si el anuncio los trae, su `fecha_publicacion` y, como texto literal, `ubicacion_detalle` y `sueldo_detalle`. Su `url_oficial` sigue siendo la de la tarjeta. Un detalle que no es de una candidata no se usa y deja una línea «revisar», pero cuenta para el tope.
   - **Cortes:** un corte en un listado o en el detalle deja la cobertura incompleta y se entrega con lo leído, sin `[FALLO]`. Después de un `captcha` o un `bloqueo`, en cualquiera de los dos, o de cualquier corte en el detalle, `por_leer` queda vacía: la bolsa termina en la sesión. Un `tope` en un listado no detiene el detalle.
@@ -165,6 +168,7 @@ Una bolsa de empleo (06/CAT-BOLSAS) se busca con el mismo script, con las reglas
 - **Exploración de términos:** prueba términos que no están en 05 antes de agregarlos, o los recién escritos al dar de alta una bolsa (06/CAT-BOLSAS, «Comprobación»), sin registrar nada. El agente la propone cuando el titular quiere un término nuevo o cuando el rendimiento sugiere agregar uno, y la corre con su permiso: `python3 -I herramientas/buscar.py BOL-ID --explorar "término" "otro término" --salida <directorio temporal>/exploracion.json`, con un solo ID de bolsa y sin `--estado`.
   - Lista esos términos en lugar de los de 05, en los mismos lugares de 04 y, si el alcance del remoto lo incluye, con su filtro remoto. Clasifica los títulos con las frases de `titulos` de 05.
   - No pide ningún detalle, así que no gasta las peticiones que la bolsa vigila, ni cuenta para el freno. Una señal anti-bot en el listado la detiene igual, como `[FALLO]`.
+  - En una bolsa por navegador, el agente lista esos términos con su navegador y le pasa el archivo de extracción al script junto con `--explorar` y los mismos términos (BUS-ACCESO-CODE, «Bolsa por navegador»). Ahí no hay `[FALLO]`: un captcha o un bloqueo en un listado se entrega con lo listado y la cobertura incompleta, y termina la bolsa en la sesión.
   - Solo reporta el rendimiento: una línea por término en stderr, sin líneas «revisar», y `rendimiento` en la salida, que lleva el marcador `exploracion`. La salida trae también las candidatas, con su tarjeta, para ver qué títulos trae cada término. `registros.py importar` rechaza esa salida, así que no registra vacantes, no escribe en `busquedas` y no altera la comparación de la siguiente búsqueda.
   - El agente le muestra al titular el rendimiento de cada término explorado junto al de sus términos actuales, y le propone agregar los que rindan; cada uno se aprueba y se anota como arriba, con la exploración y su fecha como fuente.
 
