@@ -67,7 +67,7 @@ Qué trae cada versión de la plantilla y qué hace `/actualizar` en la copia al
 ### En la copia
 
 1. **Columnas nuevas en los registros (automática):** si la copia tiene `ChambaKit_Registros.xlsx`, corre `.venv/bin/python -I herramientas/registros.py migrar ChambaKit_Registros.xlsx` (en Windows, `.venv\Scripts\python.exe`) antes de cualquier otra orden de la herramienta, que rechaza el archivo mientras le falten. Agrega vacías `bolsa_id`, `empresa_literal` y `sueldo_literal` a `vacantes` y regenera la instantánea. Muéstrale al titular los conteos y las columnas agregadas. El archivo y `instantanea/` van en el commit del paso 6 de `/actualizar`.
-2. **Bolsas de empleo (con el titular):** si 05 y 06 están «Configurado», haz con el titular el punto 4 del paso 7 de `/configurar` («Bolsas de empleo»): le ofrece las bolsas de su país y, si acepta una, la da de alta en 06 y llena 05/HAB-TERMINOS desde sus familias. Si no hay bolsas de su país o no acepta ninguna, la acción termina sin editar módulos. Retoma el paso 7 (Empresas) en la fila de 06 de ESTADO hasta terminar ese punto; luego la fila vuelve a su siguiente paso.
+2. **Bolsas de empleo (con el titular):** si 05 y 06 están «Configurado», haz con el titular el punto 4 del paso 7 de `/configurar` («Bolsas de empleo»): le ofrece buscar en bolsas de empleo y, si las quiere, le pide darlas de alta con `/bolsas` en una conversación nueva, que llena 05/HAB-TERMINOS desde sus familias. Si no las quiere, la acción termina sin editar módulos. Retoma el paso 7 (Empresas) en la fila de 06 de ESTADO hasta terminar ese punto; luego la fila vuelve a su siguiente paso.
 
 ## v2.3 — 2026-11-22
 

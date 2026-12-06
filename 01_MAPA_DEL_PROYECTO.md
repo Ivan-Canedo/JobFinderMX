@@ -1,6 +1,6 @@
 # 01 — Mapa y estado del proyecto
 
-**Versión:** 1.17 — 2026-12-05 — La skill `/bolsas` también busca en una bolsa de empleo con el navegador del agente y explora sus términos; 07 sube a 1.18.
+**Versión:** 1.18 — 2026-12-06 — El paso 7 de `/configurar` solo ofrece las bolsas de empleo y manda su alta a `/bolsas`; 05 sube a 1.2.
 
 ## ESTADO — Punto de continuidad
 
@@ -14,7 +14,7 @@
 | 02 Perfil maestro | 1.0 | Sin llenar | `/configurar`, paso 3 (Perfil maestro): extrae la trayectoria del CV actual y entrevista lo que falte |
 | 03 CV base | 1.0 | Sin llenar | `/configurar`, paso 6 (CV base): redacta el CV en español e inglés desde 02 |
 | 04 Preferencias | 1.12 | Sin llenar | `/configurar`, paso 4 (Preferencias): región, modalidad, paquetes objetivo y mínimo y exclusiones |
-| 05 Habilidades y roles | 1.1 | Sin llenar | `/configurar`, paso 5 (Habilidades y roles): matriz de evidencias y familias de roles desde 02 y 04 |
+| 05 Habilidades y roles | 1.2 | Sin llenar | `/configurar`, paso 5 (Habilidades y roles): matriz de evidencias y familias de roles desde 02 y 04 |
 | 06 Empresas | 1.13 | Sin llenar | `/configurar`, paso 7 (Empresas): fichas de las empresas objetivo |
 | 07 Método de búsqueda | 1.18 | Sin llenar | `/configurar`, paso 7 (Empresas): queda listo con la región de 04 y las fichas de 06 |
 | 08 Evaluación | 1.15 | Sin llenar | `/configurar`, paso 5 (Habilidades y roles): queda listo con las condiciones de 04 y las familias de 05 |

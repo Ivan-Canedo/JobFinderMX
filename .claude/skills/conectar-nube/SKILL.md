@@ -52,6 +52,7 @@ Al conectar GitHub, claude.ai puede crear un entorno de la nube «Default». No 
    1. Sigue la regla de CAT-PLATAFORMAS («Hosts»), con la `plataforma` y el `portal` del bloque de «### Configuración» de cada ficha del catálogo.
    2. Si deja fuera Workable, nombra en una línea esas empresas y dile que se buscan en Code local.
    3. Un adaptador construido en la copia sin hosts en CAT-PLATAFORMAS pone el host de su `portal` y los que pida su código en `herramientas/buscar.py`.
+   4. Las bolsas de empleo de CAT-BOLSAS no entran, aunque su ficha tenga «### Hosts»: se buscan con el navegador del agente solo en Code local (07/BUS-CANALES). Si 06 tiene alguna, díselo en una línea.
 2. **Entorno de la nube nuevo:** en la pantalla de sesión nueva de claude.ai/code, que abra el selector de entorno, el primer control de la fila bajo el cuadro de mensaje, y elija «New environment». En el diálogo:
    1. **Nombre:** «JobFinderMX».
    2. **«Network access»:** **Custom**. En «Allowed domains», que pegue la lista. Que marque «Also include default list of common package managers»: sin ella, la sesión no puede instalar lo que necesita. Si pregunta por **Full**: deja pasar cualquier dominio y no pide lista, pero entonces los datos de la sesión podrían salir a cualquier sitio; Custom solo los deja ir a sus portales.

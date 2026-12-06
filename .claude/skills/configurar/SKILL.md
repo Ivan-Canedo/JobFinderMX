@@ -35,7 +35,7 @@ Este archivo es el índice: lleva cómo avanzar, las reglas que valen en todos l
 6. **Fin de la configuración:** cuando ya no queda ninguna fila «Sin llenar» y el titular terminó o declinó lo que se ofrece en el punto 2, cierra en este orden:
    1. Un resumen corto: una línea por paso configurado.
    2. Si esta sesión creó el archivo de registros, ofrece en una línea el commit de 11/REG-LOCAL («Historial y respaldo»), sin que sea la pregunta final.
-   3. Como último mensaje, el siguiente paso: la primera búsqueda (07/BUS-PASOS). Recomiéndale abrir una conversación nueva en esta carpeta (en Claude Code, `/clear`) y pedir «busca vacantes en mis empresas»: la de la configuración ya trae mucho contexto que la búsqueda no necesita. Si 06 no tiene empresas ni bolsas, el siguiente paso es agregar una con el paso 7.
+   3. Como último mensaje, el siguiente paso: la primera búsqueda (07/BUS-PASOS). Recomiéndale abrir una conversación nueva en esta carpeta (en Claude Code, `/clear`) y pedir «busca vacantes en mis empresas»: la de la configuración ya trae mucho contexto que la búsqueda no necesita. Si 06 no tiene empresas ni bolsas, el siguiente paso es agregar una empresa con el paso 7 o una bolsa con `/bolsas`.
 
 ## Reglas de todos los pasos
 
@@ -58,7 +58,7 @@ Cada línea da el paso, lo que hace y el archivo que hay que leer para hacerlo.
 4. **Paso 4: Preferencias.** Llena 04 con sus respuestas. Archivo: `paso-4-preferencias.md`.
 5. **Paso 5: Habilidades y roles.** Llena 05 desde 02 y 04, y deja listo 08. Archivo: `paso-5-habilidades-y-roles.md`.
 6. **Paso 6: CV base.** Redacta 03 y genera el primer CV. Archivo: `paso-6-cv-base.md`.
-7. **Paso 7: Empresas.** Llena 06 con empresas y bolsas de empleo, y deja listo 07. Archivo: `paso-7-empresas.md`.
+7. **Paso 7: Empresas.** Llena 06 con empresas, ofrece las bolsas de empleo con `/bolsas` y deja listo 07. Archivo: `paso-7-empresas.md`.
 8. **Paso 8: Registros.** Crea el archivo de registros. Archivo: `paso-8-registros.md`.
 9. **Paso 9: Otros canales (opcional).** Ofrece Code en la nube y el canal Web; no tiene fila en ESTADO. Archivo: `paso-9-otros-canales.md`.
 
