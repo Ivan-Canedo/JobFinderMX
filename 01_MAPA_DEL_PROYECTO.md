@@ -1,6 +1,6 @@
 # 01 — Mapa y estado del proyecto
 
-**Versión:** 1.16 — 2026-12-05 — La skill `/bolsas` da de alta, vuelve a investigar y retira las bolsas de empleo.
+**Versión:** 1.17 — 2026-12-05 — La skill `/bolsas` también busca en una bolsa de empleo con el navegador del agente y explora sus términos; 07 sube a 1.18.
 
 ## ESTADO — Punto de continuidad
 
@@ -16,7 +16,7 @@
 | 04 Preferencias | 1.12 | Sin llenar | `/configurar`, paso 4 (Preferencias): región, modalidad, paquetes objetivo y mínimo y exclusiones |
 | 05 Habilidades y roles | 1.1 | Sin llenar | `/configurar`, paso 5 (Habilidades y roles): matriz de evidencias y familias de roles desde 02 y 04 |
 | 06 Empresas | 1.13 | Sin llenar | `/configurar`, paso 7 (Empresas): fichas de las empresas objetivo |
-| 07 Método de búsqueda | 1.17 | Sin llenar | `/configurar`, paso 7 (Empresas): queda listo con la región de 04 y las fichas de 06 |
+| 07 Método de búsqueda | 1.18 | Sin llenar | `/configurar`, paso 7 (Empresas): queda listo con la región de 04 y las fichas de 06 |
 | 08 Evaluación | 1.15 | Sin llenar | `/configurar`, paso 5 (Habilidades y roles): queda listo con las condiciones de 04 y las familias de 05 |
 | 09 Generación de CV | 1.6 | Sin llenar | `/configurar`, paso 6 (CV base): color del CV |
 | 10 Tendencias | 1.1 | Sin llenar | `/configurar`, paso 8 (Registros): queda listo cuando existen los registros |
@@ -78,7 +78,7 @@ No están en el conocimiento del proyecto. Si una sesión los necesita, hay que 
 - **`muestras_cv/`:** CV generados, con su fuente Markdown y sus notas de trabajo (09/CV-MUESTRAS).
 - **`AGENTS.md` y `CLAUDE.md`:** instrucciones para el agente que trabaja esta carpeta en el canal Code, el único lugar donde se editan los módulos. `CLAUDE.md` solo remite a `AGENTS.md`.
 - **`.claude/skills/configurar/`:** la skill `/configurar`, que configura la copia paso a paso según la tabla ESTADO.
-- **`.claude/skills/bolsas/`:** la skill `/bolsas`, que da de alta, vuelve a investigar y retira las bolsas de empleo que el agente recorre con su navegador (06/CAT-BOLSAS), en Code local.
+- **`.claude/skills/bolsas/`:** la skill `/bolsas`, que busca en una bolsa de empleo con el navegador del agente, una a la vez y solo cuando el titular la pide, prueba términos de búsqueda en ella, y da de alta, vuelve a investigar y retira las bolsas (06/CAT-BOLSAS, 07/BUS-BOLSAS), en Code local.
 - **`.claude/skills/actualizar/` y `CAMBIOS.md`:** la skill `/actualizar`, que lleva a la copia los cambios de una versión más nueva de la plantilla sin tocar sus datos, y la lista de lo que trae cada versión. Se invoca a mano: nada avisa al abrir la copia.
 - **`.claude/skills/conectar-web/`:** la skill `/conectar-web`, que conecta un proyecto de claude.ai con el repositorio privado de GitHub de la copia, para que lea los módulos y la instantánea. La ofrece el paso 9 de `/configurar`, en otra conversación.
 - **`.claude/skills/conectar-nube/`:** la skill `/conectar-nube`, que prepara la copia para Code en la nube: su repositorio privado de GitHub y el entorno de la nube con la lista de dominios desde 06, y una búsqueda de prueba. La ofrece el paso 9 de `/configurar`, antes que `/conectar-web`, en otra conversación.

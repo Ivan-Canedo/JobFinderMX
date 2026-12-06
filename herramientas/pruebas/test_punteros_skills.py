@@ -77,11 +77,12 @@ def secciones_nombradas():
 
 
 def secciones_del_modulo(numero):
-    """IDs de las secciones «## ID — Título» del módulo con ese número, o None si no hay módulo."""
+    """IDs de las secciones del módulo con ese número, o None si no hay módulo. Una sección es «## ID — Título» o, sin
+    título, «## ID», como 05/HAB-FUENTES."""
     modulos = sorted(RAIZ.glob(f"{numero}_*.md"))
     if len(modulos) != 1:
         return None
-    return set(re.findall(r"^## ([A-Z]+(?:-[A-Z0-9]+)+) — ", modulos[0].read_text(encoding="utf-8"), re.M))
+    return set(re.findall(r"^## ([A-Z]+(?:-[A-Z0-9]+)+)(?: — |$)", modulos[0].read_text(encoding="utf-8"), re.M))
 
 
 class SeccionesQueNombranLasSkills(unittest.TestCase):
@@ -110,8 +111,9 @@ class PedidosDeBolsas(unittest.TestCase):
     def archivos(self):
         return {a.name for a in BOLSAS.glob("*.md") if a.name != "SKILL.md"}
 
-    def test_el_indice_nombra_alta_reinvestigar_y_retirar(self):
-        self.assertLessEqual({"alta.md", "reinvestigar.md", "retirar.md"}, self.nombrados())
+    def test_el_indice_nombra_sus_cinco_pedidos(self):
+        pedidos = {"alta.md", "reinvestigar.md", "retirar.md", "buscar.md", "explorar.md"}
+        self.assertLessEqual(pedidos, self.nombrados())
 
     def test_cada_pedido_nombrado_tiene_su_archivo(self):
         self.assertEqual(sorted(self.nombrados() - self.archivos()), [], "pedidos sin su archivo")
