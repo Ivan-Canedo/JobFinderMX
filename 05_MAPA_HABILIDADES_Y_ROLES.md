@@ -1,6 +1,6 @@
 # 05 — Mapa de habilidades y roles
 
-**Versión:** 1.2 — 2026-12-06 — HAB-TERMINOS: se llena en el alta de la primera bolsa con `/bolsas`, ya no en el paso 7 de `/configurar`, y solo lo lee la búsqueda en una bolsa.
+**Versión:** 1.3 — 2026-12-06 — HAB-TERMINOS: cada término se busca una vez por lugar de búsqueda, uno por grupo de la región (07/BUS-BOLSAS), y no en cada forma de sus lugares.
 **Estado:** plantilla sin llenar. El paso 5 de `/configurar` (Habilidades y roles) construye la matriz de evidencias y las familias de roles desde 02 y 04.
 
 ## HAB-USO — Responsabilidad
@@ -59,7 +59,7 @@ No agregar familias fuera de las rutas de 04 solo porque el maestro tenga habili
 
 ## HAB-TERMINOS — Términos de búsqueda
 
-Con qué palabras se buscan las familias ROL en una bolsa de empleo (06/CAT-BOLSAS), que lista sus vacantes por término y no por empresa. El bloque de abajo lo lee el script de búsqueda (07) al buscar en una bolsa: da una búsqueda por cada término en cada lugar de la región de 04 y, si 04 acepta remoto en el país de la bolsa, en todo el país con su filtro remoto. No trae valores: se llena desde HAB-ROLES con la aprobación del titular, al dar de alta su primera bolsa con la skill `/bolsas` («Términos de búsqueda» de su alta), que el paso 7 de `/configurar` ofrece. Si el bloque falta o no tiene ningún término, el script reporta la bolsa como `[FALLO]`; la búsqueda en las empresas no lo usa.
+Con qué palabras se buscan las familias ROL en una bolsa de empleo (06/CAT-BOLSAS), que lista sus vacantes por término y no por empresa. El bloque de abajo lo lee el script de búsqueda (07) al buscar en una bolsa: da una búsqueda por cada término en cada lugar de búsqueda, uno por grupo de la región de 04 (07/BUS-BOLSAS, «Consultas»), y, si 04 acepta remoto en el país de la bolsa, en todo el país con su filtro remoto. No trae valores: se llena desde HAB-ROLES con la aprobación del titular, al dar de alta su primera bolsa con la skill `/bolsas` («Términos de búsqueda» de su alta), que el paso 7 de `/configurar` ofrece. Si el bloque falta o no tiene ningún término, el script reporta la bolsa como `[FALLO]`; la búsqueda en las empresas no lo usa.
 
 ```json
 {}

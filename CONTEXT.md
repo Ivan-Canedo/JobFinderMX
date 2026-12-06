@@ -110,6 +110,10 @@ _Avoid_: bolsa de empleo, buscador de empleo
 Una palabra o frase que se le da a una bolsa de empleo para listar sus vacantes, como «analista de datos» o «power bi». Sale de las familias de roles del titular y de los términos que él agregue; el lugar no es parte del término.
 _Avoid_: consulta, keyword, palabra clave
 
+**Lugar de búsqueda**:
+Dónde lista una bolsa de empleo con cada término de búsqueda: la división de un grupo de localidades, o todo el país si la región lo acepta completo. Es uno por grupo, aunque el grupo acepte solo algunas de sus localidades: la región decide después cuáles vacantes quedan dentro.
+_Avoid_: localidad, ubicación, lugar de la región
+
 **Exploración de términos**:
 Una corrida que prueba términos de búsqueda nuevos en una bolsa de empleo y solo reporta cuánto rinden. No registra vacantes ni cuenta para comparar una búsqueda con la anterior.
 _Avoid_: búsqueda de prueba

@@ -24,21 +24,21 @@ ID. Solo usa rutas que permite el robots.txt del sitio, sin cookies ni credencia
 
 Una bolsa de empleo no se lee de la red: el agente la recorre con su navegador y escribe lo que leyó en un archivo de
 extracción, que se pasa con --extraccion junto con un solo ID BOL- (ADR 0017). El script trae una consulta por cada
-término de búsqueda en cada lugar de la región en el país de la bolsa y, si el alcance del remoto lo incluye, en
-todo el país con su filtro remoto; clasifica cada vacante por su título como «encaja», «dudosa» (con su línea
-«revisar título») o «ruido», que no se entrega, y reporta el rendimiento de cada término (05/HAB-TERMINOS, «Filtro
-por título»). Un listado que falta o que se cortó deja la cobertura incompleta. Las candidatas con detalle en el
-archivo salen leídas; con --estado, el JSON que da `registros.py estado-bolsas`, las que ya tienen detalle o
-evaluación salen como «anterior», y el detalle de la bolsa dice en por_leer cuáles abre ahora el agente: las
-pendientes del estado, las que encajan y las dudosas, de la más nueva a la más vieja, hasta 10 (o los «detalles» de
-la ficha) menos los ya leídos. Un corte en el listado o en el detalle se entrega con lo leído y la cobertura
-incompleta; tras un captcha, un bloqueo o un corte en el detalle, no queda nada por leer. Un archivo o un estado que
-no se puede leer, mal formado, de otra versión o de otra copia, o un archivo de otra bolsa, termina con código 2.
-Con --explorar, la exploración de términos: el archivo trae los listados de los términos dados en lugar de los de
-05, con los mismos lugares, y la salida solo reporta su rendimiento, sin por_leer, con el marcador «exploracion»,
-que `registros.py importar` rechaza; un archivo con un término que no es de los explorados, sin un solo ID BOL-,
-con --estado o con un término vacío, termina con código 2. Nombrada sin --extraccion, la bolsa sale como [FALLO];
-sin IDs, se salta y una línea al final la nombra, porque se pide aparte con `/bolsas`.
+término de búsqueda en cada lugar de búsqueda de la región en el país de la bolsa (uno por grupo, en su división) y, si
+el alcance del remoto lo incluye, en todo el país con su filtro remoto; clasifica cada vacante por su título como
+«encaja», «dudosa» (con su línea «revisar título») o «ruido», que no se entrega, y reporta el rendimiento de cada
+término (05/HAB-TERMINOS, «Filtro por título»). Un listado que falta o que se cortó deja la cobertura incompleta. Las
+candidatas con detalle en el archivo salen leídas; con --estado, el JSON que da `registros.py estado-bolsas`, las que ya
+tienen detalle o evaluación salen como «anterior», y el detalle de la bolsa dice en por_leer cuáles abre ahora el
+agente: las pendientes del estado, las que encajan y las dudosas, de la más nueva a la más vieja, hasta 10 (o los
+«detalles» de la ficha) menos los ya leídos. Un corte en el listado o en el detalle se entrega con lo leído y la
+cobertura incompleta; tras un captcha, un bloqueo o un corte en el detalle, no queda nada por leer. Un archivo o un
+estado que no se puede leer, mal formado, de otra versión o de otra copia, o un archivo de otra bolsa, termina con
+código 2. Con --explorar, la exploración de términos: el archivo trae los listados de los términos dados en lugar de los
+de 05, con los mismos lugares, y la salida solo reporta su rendimiento, sin por_leer, con el marcador «exploracion», que
+`registros.py importar` rechaza; un archivo con un término que no es de los explorados, sin un solo ID BOL-, con
+--estado o con un término vacío, termina con código 2. Nombrada sin --extraccion, la bolsa sale como [FALLO]; sin IDs,
+se salta y una línea al final la nombra, porque se pide aparte con `/bolsas`.
 
 El JSON va a --salida o a stdout, con las empresas en «empresas» y las bolsas en «bolsas»; el resumen y las líneas
 «revisar», a stderr. El script no evalúa ni escribe en los registros: entrega los datos para los pasos 4-9 de
@@ -1795,16 +1795,24 @@ def slug(texto_libre):
     return re.sub(r"[^a-z0-9]+", "-", normalizar(texto_libre)).strip("-")
 
 
-def lugares_de_bolsa(pref, pais):
-    """Los lugares de la región de 04 en el país de la bolsa, como slugs: cada nombre de un grupo con nombres, cada
-    división de uno de división completa, y None (todo el país) por un grupo de país completo."""
+def lugares_de_busqueda(pref, pais):
+    """Los lugares de búsqueda de la región de 04 en el país de la bolsa, como slugs: uno por grupo, la primera forma
+    de sus divisiones, que es su nombre oficial (04, «Reglas del bloque»), aunque el grupo acepte solo algunas
+    localidades, porque la región decide después cuáles quedan dentro. Un grupo de país completo da solo None (todo
+    el país), que contiene a los demás grupos del país. Sin él, un grupo con nombres y sin divisiones no tiene dónde
+    buscarse: es un Fallo."""
+    grupos = [g for g in pref["localidades"] if g["pais"] == pais]
+    if any(not g["nombres"] and not g["divisiones"] for g in grupos):
+        return [None]
     lugares = []
-    for g in pref["localidades"]:
-        if g["pais"] == pais:
-            for n in g["nombres"] or g["divisiones"] or [None]:
-                lugar = slug(n) if n else None
-                if lugar not in lugares:
-                    lugares.append(lugar)
+    for g in grupos:
+        if not g["divisiones"]:
+            raise Fallo(f"el grupo de {pais} con nombres {', '.join(g['nombres'])} no tiene divisiones: la bolsa "
+                        "busca cada grupo en su división; agrega en 04 (PREF-UBICACION) la división que contiene "
+                        "esas localidades, con su nombre oficial primero")
+        lugar = slug(g["divisiones"][0])
+        if lugar not in lugares:
+            lugares.append(lugar)
     return lugares
 
 
@@ -1903,13 +1911,13 @@ def contar_rendimiento(r, ids_por_termino, clases, candidatas):
 
 def plan_de_bolsa(conf, pref, familias, remotas, explorar):
     """(país, {slug: término}, motivo sin remoto o None, consultas) de una bolsa. Las consultas son (slug del término,
-    slug del lugar o None, remoto): una por término y lugar de la región de 04 en el país de la bolsa y, si el alcance
-    del remoto lo incluye, una por término en todo el país con el filtro remoto, que van primero: el listado sin
-    filtro no dice la modalidad, y una vacante ya vista no se vuelve a ver. Con explorar, sus términos en lugar de los
-    de 05 (07/BUS-BOLSAS)."""
+    slug del lugar o None, remoto): una por término y lugar de búsqueda en el país de la bolsa (lugares_de_busqueda)
+    y, si el alcance del remoto lo incluye, una por término en todo el país con el filtro remoto, que van primero: el
+    listado sin filtro no dice la modalidad, y una vacante ya vista no se vuelve a ver. Con explorar, sus términos en
+    lugar de los de 05 (07/BUS-BOLSAS)."""
     pais = conf["pais"]
     terminos = explorar or terminos_de_bolsa(familias)
-    lugares = lugares_de_bolsa(pref, pais)
+    lugares = lugares_de_busqueda(pref, pais)
     sin_remoto = sin_remotas(pref, remotas) or (
         None if pref["remoto"]["alcance"] == "cualquiera" or pais in pref["remoto"]["paises"]
         else f"No aplica: el alcance del remoto de 04 no incluye {pais}")

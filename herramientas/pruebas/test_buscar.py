@@ -2004,7 +2004,7 @@ class BolsaPorNavegador(ConExtraccion):
         r, errores = self.buscar_con(self.extraccion(
             listado_nav("analista de datos", None, tarjeta_nav("105", "Analista de datos Sr.", "Ciudad Z, Estado Z"),
                         remoto=True),
-            listado_nav("analista de datos", "Ciudad A1",
+            listado_nav("analista de datos", "Estado A",
                         tarjeta_nav("101", "Analista de datos", "Ciudad A1, Estado A", empresa="Empresa Literal",
                                     sueldo="$20,000 - $25,000 Mensual", fecha="2026-12-01",
                                     fecha_literal="Hace 4 días"),
@@ -2015,7 +2015,7 @@ class BolsaPorNavegador(ConExtraccion):
         self.assertEqual(r["consultas"], [
             f"«analista de datos», todo XA, remoto: GET {BOLSA_FICTICIA}/buscar?q=analista+de+datos&l=&remoto=1, 1 "
             "página (1 únicos de 1)",
-            f"«analista de datos», en ciudad-a1: GET {BOLSA_FICTICIA}/buscar?q=analista+de+datos&l=Ciudad+A1&remoto=0, "
+            f"«analista de datos», en estado-a: GET {BOLSA_FICTICIA}/buscar?q=analista+de+datos&l=Estado+A&remoto=0, "
             "2 páginas (3 únicos de 3)"])
         self.assertEqual((r["total_reportado"], r["unicos"], r["completa"]), (4, 4, True))
         self.assertEqual(r["clasificacion_titulos"], {"encajan": 2, "dudosas": 1, "ruido": 1})
@@ -2034,7 +2034,7 @@ class BolsaPorNavegador(ConExtraccion):
                           "ubicacion_literal": "Ciudad A1, Estado A", "region_relacionada": "Dentro",
                           "modalidad_literal": None, "fecha_publicacion": "2026-12-01", "fecha_literal": "Hace 4 días",
                           "url_oficial": f"{BOLSA_FICTICIA}/vacante/101",
-                          "url_fuente": f"{BOLSA_FICTICIA}/buscar?q=analista+de+datos&l=Ciudad+A1&remoto=0",
+                          "url_fuente": f"{BOLSA_FICTICIA}/buscar?q=analista+de+datos&l=Estado+A&remoto=0",
                           "estado_vigencia": "Confirmada abierta", "estado_detalle": "pendiente",
                           "clasificacion_titulo": "encaja", "familias_rol": ["ROL-01"],
                           "terminos": ["analista de datos"]})
@@ -2050,7 +2050,7 @@ class BolsaPorNavegador(ConExtraccion):
         self.assertNotIn("103", errores)
 
     def test_la_pausa_y_los_topes_de_la_ficha_son_opcionales_pero_si_van_deben_servir(self):
-        bueno = listado_nav("analista de datos", "Ciudad A1", tarjeta_nav("101", "Analista de datos", "Ciudad A1"))
+        bueno = listado_nav("analista de datos", "Estado A", tarjeta_nav("101", "Analista de datos", "Ciudad A1"))
         sin_remoto = preferencias([grupo("XA", ["Estado A"], ["Ciudad A1"])])
         for caso, (cambios, codigo) in {"los de la ficha": ({"pausa": 8, "paginas": 2, "detalles": 5}, 0),
                                         "una pausa de 0": ({"pausa": 0}, 1), "páginas como texto": ({"paginas": "3"}, 1),
@@ -2083,7 +2083,7 @@ class ExtraccionRechazada(ConExtraccion):
     def test_rechaza_sin_buscar_un_archivo_que_no_se_puede_usar_y_dice_como_corregirlo(self):
         self.copia()
         como = "escríbelo de nuevo con la forma de 07/BUS-ACCESO-CODE («Archivo de extracción»)"
-        bueno = listado_nav("analista de datos", "Ciudad A1", tarjeta_nav("101", "Analista de datos", "Ciudad A1"))
+        bueno = listado_nav("analista de datos", "Estado A", tarjeta_nav("101", "Analista de datos", "Ciudad A1"))
 
         def con_listado(**cambios):
             return self.extraccion({**bueno, **cambios})
@@ -2176,7 +2176,7 @@ class ListadosDeLaExtraccion(ConExtraccion):
         self.copia()
         r, errores = self.buscar_con(self.extraccion(
             listado_nav("analista de datos", None, remoto=True),
-            listado_nav("analista de datos", "Ciudad A1", tarjeta_nav("101", "Analista de datos", "Ciudad A1, Estado A"),
+            listado_nav("analista de datos", "Estado A", tarjeta_nav("101", "Analista de datos", "Ciudad A1, Estado A"),
                         total=40, corte="captcha")))
         self.assertFalse(r["completa"])
         self.assertIn("1 página, cortado por captcha (1 únicos de 40)", r["consultas"][1])
@@ -2186,7 +2186,7 @@ class ListadosDeLaExtraccion(ConExtraccion):
     def test_sin_total_publicado_la_cobertura_queda_sin_total(self):
         self.copia(bloque_04=preferencias([grupo("XA", ["Estado A"], ["Ciudad A1"])]))
         r, errores = self.buscar_con(self.extraccion(
-            listado_nav("analista de datos", "Ciudad A1", tarjeta_nav("101", "Analista de datos", "Ciudad A1, Estado A"),
+            listado_nav("analista de datos", "Estado A", tarjeta_nav("101", "Analista de datos", "Ciudad A1, Estado A"),
                         total=SIN_TOTAL)))
         self.assertIsNone(r["completa"])
         self.assertIn("[SIN TOTAL] BOL-01: 1 (sin total publicado)", errores)
@@ -2195,7 +2195,7 @@ class ListadosDeLaExtraccion(ConExtraccion):
         self.copia()
         r, errores = self.buscar_con(self.extraccion(listado_nav("analista de datos", None, remoto=True)))
         self.assertFalse(r["completa"])
-        self.assertEqual(r["revisar"], ["la extracción no trae el listado de «analista de datos», en ciudad-a1: "
+        self.assertEqual(r["revisar"], ["la extracción no trae el listado de «analista de datos», en estado-a: "
                                         "esa consulta queda sin revisar"])
         self.assertIn("[INCOMPLETA] BOL-01", errores)
 
@@ -2204,14 +2204,14 @@ class ListadosDeLaExtraccion(ConExtraccion):
         lugar, como en el recorrido de una bolsa por script."""
         self.copia()
         t = tarjeta_nav("101", "Analista de datos", "Ciudad A1, Estado A")
-        r, _ = self.buscar_con(self.extraccion(listado_nav("analista de datos", "ciudad a1", t),
+        r, _ = self.buscar_con(self.extraccion(listado_nav("analista de datos", "estado a", t),
                                                listado_nav("analista de datos", None, t, remoto=True)))
         self.assertEqual(r["vacantes"][0]["modalidad_literal"], "Remoto (filtro remoto de la bolsa)")
         self.assertIn("remoto", r["consultas"][0])
 
     def test_un_listado_que_no_es_de_la_busqueda_sale_como_fallo(self):
         self.copia()
-        casos = {"otro término": listado_nav("cocinero", "Ciudad A1"),
+        casos = {"otro término": listado_nav("cocinero", "Estado A"),
                  "otro lugar": listado_nav("analista de datos", "Ciudad Z"),
                  "repetido": listado_nav("analista de datos", None, remoto=True)}
         for caso, listado in casos.items():
@@ -2229,16 +2229,16 @@ class ExploracionConLaExtraccion(ConExtraccion):
     TERMINOS = terminos(ROL_01=(["analista de datos"], ["analista de datos", "analista bi"]))
 
     def explorados(self, **cambios):
-        """Una extracción de «Analista BI» y «ciencia de datos», en todo XA con el filtro remoto y en Ciudad A1."""
+        """Una extracción de «Analista BI» y «ciencia de datos», en todo XA con el filtro remoto y en Estado A."""
         return self.extraccion(
             listado_nav("Analista BI", None, tarjeta_nav("102", "Analista BI Sr.", "Ciudad A1, Estado A"),
                         remoto=True),
-            listado_nav("analista bi", "Ciudad A1", tarjeta_nav("101", "Analista BI", "Ciudad A1, Estado A"),
+            listado_nav("analista bi", "Estado A", tarjeta_nav("101", "Analista BI", "Ciudad A1, Estado A"),
                         tarjeta_nav("102", "Analista BI Sr.", "Ciudad A1, Estado A"),
                         tarjeta_nav("104", "Analista BI", "Ciudad Y, Estado Y"),
                         tarjeta_nav("105", "Recepcionista", "Ciudad A1, Estado A")),
             listado_nav("ciencia de datos", None, remoto=True),
-            listado_nav("ciencia de datos", "Ciudad A1",
+            listado_nav("ciencia de datos", "Estado A",
                         tarjeta_nav("103", "Científico de datos", "Ciudad A1, Estado A")), **cambios)
 
     def test_reporta_el_rendimiento_de_cada_termino_explorado_sin_por_leer(self):
@@ -2272,7 +2272,7 @@ class ExploracionConLaExtraccion(ConExtraccion):
         self.copia()
         r, errores = self.buscar_con(self.extraccion(
             listado_nav("analista bi", None, tarjeta_nav("102", "Analista BI Sr.", "Ciudad A1, Estado A"), remoto=True),
-            listado_nav("analista bi", "Ciudad A1", total=30, corte="captcha")), "--explorar", "analista bi")
+            listado_nav("analista bi", "Estado A", total=30, corte="captcha")), "--explorar", "analista bi")
         self.assertFalse(r["completa"])
         self.assertIsNone(r["detalle"])
         self.assertEqual(r["rendimiento"]["analista bi"]["traidas"], 1)
@@ -2282,15 +2282,15 @@ class ExploracionConLaExtraccion(ConExtraccion):
     def test_un_termino_explorado_sin_listado_deja_la_cobertura_incompleta(self):
         self.copia()
         r, errores = self.buscar_con(self.extraccion(listado_nav("analista bi", None, remoto=True),
-                                                     listado_nav("analista bi", "Ciudad A1")),
+                                                     listado_nav("analista bi", "Estado A")),
                                      "--explorar", "analista bi", "ciencia de datos")
         self.assertFalse(r["completa"])
-        self.assertIn("la extracción no trae el listado de «ciencia de datos», en ciudad-a1", errores)
+        self.assertIn("la extracción no trae el listado de «ciencia de datos», en estado-a", errores)
         self.assertIn("    «ciencia de datos»: 0 traídas", errores)
 
     def test_rechaza_una_extraccion_cuyos_terminos_no_son_los_explorados(self):
         self.copia()
-        casos = {"los de 05": (self.extraccion(listado_nav("analista de datos", "Ciudad A1")),
+        casos = {"los de 05": (self.extraccion(listado_nav("analista de datos", "Estado A")),
                                ("Analista BI",), "«analista de datos»"),
                  "uno de más": (self.explorados(), ("analista bi",), "«ciencia de datos»"),
                  "dos de más": (self.explorados(), ("cocinero",), "«Analista BI», «ciencia de datos»")}
@@ -2319,7 +2319,7 @@ class DetalleDeLaExtraccion(ConExtraccion):
 
     @staticmethod
     def listado(*tarjetas, **opciones):
-        return listado_nav("analista de datos", "Ciudad A1", *tarjetas, **opciones)
+        return listado_nav("analista de datos", "Estado A", *tarjetas, **opciones)
 
     def con_estado(self, con=(), pendientes=()):
         ruta = self.sesion / "estado.json"
@@ -2452,9 +2452,9 @@ def consulta_que_falta(nota):
 
 
 class ConsultasDeUnaBolsa(ConExtraccion):
-    """Las consultas de una bolsa salen de 05 y de 04: una por término y lugar de la región en el país de la bolsa y,
-    si el alcance del remoto lo incluye, una por término en todo el país con el filtro remoto. Con una extracción
-    vacía, cada consulta sale en orden en su línea «revisar»."""
+    """Las consultas de una bolsa salen de 05 y de 04: una por término y lugar de búsqueda en el país de la bolsa (uno
+    por grupo de la región, en su división) y, si el alcance del remoto lo incluye, una por término en todo el país con
+    el filtro remoto. Con una extracción vacía, cada consulta sale en orden en su línea «revisar»."""
 
     def consultas(self, bloque_04, bloque_05=None, *argumentos):
         self.copia(bloque_04=bloque_04, bloque_05=bloque_05)
@@ -2464,30 +2464,39 @@ class ConsultasDeUnaBolsa(ConExtraccion):
     def test_hay_una_consulta_por_cada_termino_y_lugar_y_las_remotas_van_primero(self):
         bloque_05 = terminos(ROL_01=(["Analista de datos", "power bi"], []),
                              ROL_02=(["Científico de datos", "analista  de  datos"], []))
-        bloque_04 = preferencias([grupo("XA", ["Estado A"], ["Ciudad A1", "Municipio Á2"]),
-                                  grupo("XB", nombres=["Ciudad B1"])], alcance="cualquiera")
+        bloque_04 = preferencias([grupo("XA", ["Estado A"], ["Ciudad A1"]), grupo("XA", ["Estado Á2"]),
+                                  grupo("XB", ["Provincia B1"], ["Ciudad B1"])], alcance="cualquiera")
         terminos_05 = ("Analista de datos", "power bi", "Científico de datos")
         self.assertEqual(self.consultas(bloque_04, bloque_05),
                          [(t, "todo XA, remoto") for t in terminos_05]
-                         + [(t, f"en {lugar}") for t in terminos_05 for lugar in ("ciudad-a1", "municipio-a2")])
+                         + [(t, f"en {lugar}") for t in terminos_05 for lugar in ("estado-a", "estado-a2")])
 
-    def test_un_grupo_de_division_completa_busca_en_cada_division_y_uno_de_pais_completo_en_todo_el_pais(self):
-        self.assertEqual(self.consultas(preferencias([grupo("XA", ["Estado A", "Estado A2"])])),
-                         [("analista de datos", "en estado-a"), ("analista de datos", "en estado-a2")])
+    def test_un_grupo_de_division_completa_busca_una_vez_con_la_primera_forma_de_su_division(self):
+        bloque = preferencias([grupo("XA", ["Estado A", "Edo. A", "State A", "E.A."])])
+        self.assertEqual(self.consultas(bloque), [("analista de datos", "en estado-a")])
+
+    def test_un_grupo_con_nombres_busca_una_vez_en_su_division_y_no_en_cada_localidad(self):
+        bloque = preferencias([
+            grupo("XA", ["Estado A", "Edo. A"], ["Ciudad A", "A City", "Municipio A2", "Municipio Á3"]),
+            grupo("XA", ["Estado B"], ["Ciudad B"])])
+        self.assertEqual(self.consultas(bloque),
+                         [("analista de datos", "en estado-a"), ("analista de datos", "en estado-b")])
+
+    def test_un_grupo_de_pais_completo_busca_en_todo_el_pais(self):
         self.assertEqual(self.consultas(preferencias([grupo("XA")])), [("analista de datos", "todo XA")])
 
     def test_sin_remoto_en_04_no_hay_consulta_remota(self):
-        casos = {"ninguno": preferencias([grupo("XA", nombres=["Ciudad A1"])]),
-                 "otros países": preferencias([grupo("XA", nombres=["Ciudad A1"])], alcance="paises",
+        casos = {"ninguno": preferencias([grupo("XA", ["Estado A"], ["Ciudad A1"])]),
+                 "otros países": preferencias([grupo("XA", ["Estado A"], ["Ciudad A1"])], alcance="paises",
                                               paises_remoto=["XB"])}
         for caso, bloque in casos.items():
             with self.subTest(caso):
-                self.assertEqual(self.consultas(bloque), [("analista de datos", "en ciudad-a1")])
+                self.assertEqual(self.consultas(bloque), [("analista de datos", "en estado-a")])
 
     def test_con_sin_remotas_no_hay_consulta_remota(self):
-        self.copia(bloque_04=preferencias([grupo("XA", nombres=["Ciudad A1"])], alcance="cualquiera"))
+        self.copia(bloque_04=preferencias([grupo("XA", ["Estado A"], ["Ciudad A1"])], alcance="cualquiera"))
         r, _ = self.buscar_con(self.extraccion(), "--sin-remotas")
-        self.assertEqual([consulta_que_falta(nota) for nota in r["revisar"]], [("analista de datos", "en ciudad-a1")])
+        self.assertEqual([consulta_que_falta(nota) for nota in r["revisar"]], [("analista de datos", "en estado-a")])
         self.assertEqual(r["remotas_revision"], "Omitida (--sin-remotas)")
 
     def test_solo_remoto_en_el_pais_de_la_bolsa_busca_solo_la_consulta_remota(self):
@@ -2500,8 +2509,29 @@ class ConsultasDeUnaBolsa(ConExtraccion):
         self.assertEqual(r.returncode, 1, r.stderr)
         self.assertIn("XA", json.loads(r.stdout)["bolsas"][0]["error"])
 
+    def test_con_un_grupo_de_pais_completo_los_demas_grupos_de_ese_pais_no_suman_consultas(self):
+        bloque = preferencias([grupo("XA", ["Estado A"], ["Ciudad A1"]), grupo("XA"), grupo("XA", ["Estado A2"])])
+        self.assertEqual(self.consultas(bloque), [("analista de datos", "todo XA")])
+
+    def test_un_grupo_con_nombres_y_sin_division_en_el_pais_de_la_bolsa_es_un_fallo_que_pide_su_division(self):
+        self.copia(bloque_04=preferencias([grupo("XA", nombres=["Ciudad A1", "A1 City"])]))
+        r = self.correr_sin_red("BOL-01", "--extraccion", str(self.archivo(self.extraccion())))
+        self.assertEqual(r.returncode, 1, r.stderr)
+        error = json.loads(r.stdout)["bolsas"][0]["error"]
+        self.assertIn("Ciudad A1", error)
+        self.assertIn("divisiones", error)
+
+    def test_un_grupo_sin_division_no_detiene_la_bolsa_si_04_acepta_todo_su_pais(self):
+        bloque = preferencias([grupo("XA", nombres=["Ciudad A1"]), grupo("XA")])
+        self.assertEqual(self.consultas(bloque), [("analista de datos", "todo XA")])
+
+    def test_un_grupo_sin_division_en_otro_pais_no_detiene_la_bolsa(self):
+        bloque = preferencias([grupo("XA", ["Estado A"]), grupo("XB", nombres=["Ciudad B1"])])
+        self.assertEqual(self.consultas(bloque), [("analista de datos", "en estado-a")])
+
     def test_una_vacante_que_traen_varios_terminos_o_lugares_cuenta_una_vez(self):
-        self.copia(bloque_04=preferencias([grupo("XA", ["Estado A"], ["Ciudad A1", "Ciudad A2"])], alcance="cualquiera"),
+        self.copia(bloque_04=preferencias([grupo("XA", ["Estado A"], ["Ciudad A1", "Ciudad A2"]),
+                                           grupo("XA", ["Estado A2"])], alcance="cualquiera"),
                    bloque_05=terminos(ROL_01=(["analista de datos", "power bi"], [])))
         t101, t102, t103, t104 = (tarjeta_nav(jid, "Analista de datos", lugar) for jid, lugar in (
             ("101", "Ciudad A1, Estado A"), ("102", "Ciudad A2, Estado A"), ("103", "Ciudad Z, Estado Z"),
@@ -2510,8 +2540,8 @@ class ConsultasDeUnaBolsa(ConExtraccion):
             # La remota de la región también sale en los listados por lugar: la dice el filtro remoto
             listado_nav("analista de datos", None, t101, t103, remoto=True),
             listado_nav("power bi", None, t103, remoto=True),
-            listado_nav("analista de datos", "Ciudad A1", t101, t102), listado_nav("analista de datos", "Ciudad A2"),
-            listado_nav("power bi", "Ciudad A1"), listado_nav("power bi", "Ciudad A2", t101, t102, t104)))
+            listado_nav("analista de datos", "Estado A", t101, t102), listado_nav("analista de datos", "Estado A2"),
+            listado_nav("power bi", "Estado A"), listado_nav("power bi", "Estado A2", t101, t102, t104)))
         self.assertEqual((r["total_reportado"], r["unicos"], r["completa"]), (4, 4, True))
         modalidades = {v["job_id"]: v["modalidad_literal"] for v in r["vacantes"] + r["remotas_fuera_de_region"]}
         self.assertEqual(modalidades, {"101": "Remoto (filtro remoto de la bolsa)", "102": None,
@@ -2522,7 +2552,7 @@ class ConsultasDeUnaBolsa(ConExtraccion):
 
 
 class FichaYTerminosDeUnaBolsa(ConExtraccion):
-    BUENO = listado_nav("analista de datos", None, remoto=True), listado_nav("analista de datos", "Ciudad A1")
+    BUENO = listado_nav("analista de datos", None, remoto=True), listado_nav("analista de datos", "Estado A")
 
     def fallo(self, bloque_05=None, bolsas=None):
         """El [FALLO] de BOL-01, sin tocar la red: (su error, stderr)."""
@@ -2609,9 +2639,9 @@ class FiltroPorTitulo(ConExtraccion):
                    "105": "Analista contable", "106": "Ejecutivo de ventas"}
         self.copia(bloque_04=self.SIN_REMOTO)
         r, errores = self.buscar_con(self.extraccion(
-            listado_nav("analista de datos", "Ciudad A1",
+            listado_nav("analista de datos", "Estado A",
                         *(tarjeta_nav(j, t, "Ciudad A1, Estado A") for j, t in titulos.items())),
-            listado_nav("power bi", "Ciudad A1")))
+            listado_nav("power bi", "Estado A")))
         self.assertEqual({v["job_id"]: (v["clasificacion_titulo"], v["familias_rol"]) for v in r["vacantes"]},
                          {"101": ("encaja", ["ROL-01"]), "102": ("encaja", ["ROL-01", "ROL-02"]),
                           "103": ("dudosa", []), "104": ("dudosa", [])})
@@ -2647,8 +2677,8 @@ class FiltroPorTitulo(ConExtraccion):
             ("106", "Especialista BI Power Platform", "Ciudad Y, Estado Y"))}
         r, errores = self.buscar_con(self.extraccion(
             listado_nav("Analista de datos", None, remoto=True), listado_nav("power bi", None, t["105"], remoto=True),
-            listado_nav("Analista de datos", "Ciudad A1", t["101"], t["102"], t["103"]),
-            listado_nav("power bi", "Ciudad A1", t["101"], t["104"], t["106"])))
+            listado_nav("Analista de datos", "Estado A", t["101"], t["102"], t["103"]),
+            listado_nav("power bi", "Estado A", t["101"], t["104"], t["106"])))
         self.assertEqual(r["terminos"], ["Analista de datos", "power bi"])
         self.assertEqual(r["rendimiento"], {
             "Analista de datos": {"traidas": 3, "encajan": 2, "dudosas": 1, "candidatas": 2},
@@ -2664,8 +2694,8 @@ class FiltroPorTitulo(ConExtraccion):
 
     def test_una_bolsa_sin_vacantes_reporta_cada_termino_en_cero(self):
         self.copia(bloque_04=self.SIN_REMOTO)
-        r, errores = self.buscar_con(self.extraccion(listado_nav("analista de datos", "Ciudad A1"),
-                                                     listado_nav("power bi", "Ciudad A1")))
+        r, errores = self.buscar_con(self.extraccion(listado_nav("analista de datos", "Estado A"),
+                                                     listado_nav("power bi", "Estado A")))
         cero = {"traidas": 0, "encajan": 0, "dudosas": 0, "candidatas": 0}
         self.assertEqual(r["rendimiento"], {"analista de datos": cero, "power bi": cero})
         self.assertIn("títulos: 0 encajan, 0 dudosas, 0 ruido", errores)

@@ -37,14 +37,14 @@ Asígnale el siguiente `BOL-##`, después del más alto de la tabla y de la lín
 La investigación de la bolsa prueba su buscador con uno de sus términos, y cada búsqueda en ella los usa todos. Si el bloque de 05/HAB-TERMINOS ya tiene términos, sigue con la investigación. Si no tiene ninguno:
 
 1. **Propuesta:** desde las familias de 05/HAB-ROLES, en una lista en palabras, sin el bloque ni los nombres de sus campos: por familia, con qué palabras se buscaría en la bolsa y qué frases en el título de una vacante la indican.
-   - `terminos`: cómo se busca la familia en la bolsa, en el idioma de sus anuncios: el nombre de la familia o su título más común. Pocos por familia, porque cada término es una búsqueda en cada lugar de su región.
+   - `terminos`: cómo se busca la familia en la bolsa, en el idioma de sus anuncios: el nombre de la familia o su título más común. Pocos por familia, porque cada término es una búsqueda en cada lugar de búsqueda de su región.
    - `titulos`: las frases que, en el título de una vacante, indican la familia, desde su nombre y su base en HAB-ROLES y desde HAB-VOCABULARIO. Nada que no salga de sus familias.
 2. **Su respuesta:** puede quitar, cambiar o agregar, como el nombre de una herramienta que los anuncios ponen en el título. Una familia que no quiera buscar en bolsas se queda sin palabras de búsqueda (su `terminos` vacío). Solo entra lo que apruebe.
 3. **Escritura:** el bloque de HAB-TERMINOS, que debe ser JSON válido con una clave por familia de HAB-ROLES, y su respuesta como `HAB-U##` en HAB-FUENTES, con la fecha. 05 cambió (SKILL.md, «Al cerrar»).
 
 ## 6. Investigación con el navegador
 
-Con las reglas de SKILL.md: una página a la vez, con su pausa, como texto, y los retos los resuelve el titular. Usa un término de sus términos de búsqueda y un lugar de su región en el país de la bolsa. Lo que cada punto debe dejar en la ficha está en CAT-BOLSAS.
+Con las reglas de SKILL.md: una página a la vez, con su pausa, como texto, y los retos los resuelve el titular. Usa un término de sus términos de búsqueda y un lugar de búsqueda de su región en el país de la bolsa: la primera forma de las `divisiones` de un grupo (07/BUS-BOLSAS, «Consultas»), o todo el país si la región lo acepta completo. Lo que cada punto debe dejar en la ficha está en CAT-BOLSAS.
 
 1. **La búsqueda:** entra al sitio, escribe el término y el lugar en su buscador y lee la dirección de la página de resultados: dónde van el término y el lugar, y cómo los escribe (espacios, acentos, mayúsculas). Busca en la página el filtro de trabajo remoto y el de fecha de publicación, aplícalos uno a la vez y anota qué le agregan a la dirección. Si un filtro no cambia la dirección o no existe, anótalo así.
 2. **El listado:** en el texto de la página, cómo empieza y termina cada vacante (su tarjeta) y de dónde sale cada dato: título, empresa, lugar, sueldo, fecha de publicación y enlace a su anuncio. Si publica el total de resultados, dónde. Pasa a la página siguiente y anota cómo cambia la dirección y cómo se sabe que ya no hay más páginas.

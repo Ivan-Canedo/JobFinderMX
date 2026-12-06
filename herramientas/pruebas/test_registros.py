@@ -1341,13 +1341,13 @@ class ConBolsaEnLaCopia(CopiaFicticia):
     def buscar(self, anuncios, terminos=TERMINOS, detalles=(), cortes=None, corte_detalle=None, explorar=(),
                estado=None, fecha_hora=None, codigo_esperado=0):
         """Corre buscar.py de la copia con esos términos en 05 y un archivo de extracción con un listado por término
-        en Ciudad A1, con las tarjetas que trae cada uno (su «en»). detalles: los job IDs cuyo detalle leyó el
+        en Estado A, con las tarjetas que trae cada uno (su «en»). detalles: los job IDs cuyo detalle leyó el
         agente; cortes: {slug del término: corte de su listado}; explorar: los términos de una exploración, que
         reemplazan a los de 05; estado: la ruta del estado de bolsas; fecha_hora: la de la salida, para que cada
         búsqueda sea distinta. Devuelve (la ruta de su salida JSON, stderr)."""
         test_buscar.CopiaFicticia.escribir(self, modulo_05_texto=test_buscar.modulo_05(terminos))
         lista = explorar or dict.fromkeys(t for f in terminos.values() for t in f["terminos"])
-        listados = [test_buscar.listado_nav(t, "Ciudad A1",
+        listados = [test_buscar.listado_nav(t, "Estado A",
                                             *({k: v for k, v in a.items() if k != "en"} for a in anuncios
                                               if slug(t) in a["en"]), corte=(cortes or {}).get(slug(t)))
                     for t in lista]
@@ -1627,7 +1627,7 @@ class ComparacionDeBolsas(ConBolsaEnLaCopia):
                       self.leer("busquedas")[-1]["comparacion_anterior"])
 
     def test_una_bolsa_cortada_en_el_listado_no_es_comparable(self):
-        """«analista de datos» lista Ciudad A1 completa y un captcha corta «ingeniero de datos»: los lugares
+        """«analista de datos» lista Estado A completo y un captcha corta «ingeniero de datos»: los lugares
         coinciden, pero los términos que no se listaron no pueden dar no observadas."""
         self.importar_busqueda([de_los_terminos("201", "Analista de datos", "analista-de-datos")], ANTES)
         self.importar_busqueda([], DESPUES, cortes={"ingeniero-de-datos": "captcha"})
@@ -1862,7 +1862,7 @@ class ImportarBolsaPorNavegador(CopiaFicticia):
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_rechaza_la_salida_de_una_exploracion_por_navegador(self):
-        salida = self.buscar(test_buscar.listado_nav("analista bi", "Ciudad A1", test_buscar.tarjeta_nav(
+        salida = self.buscar(test_buscar.listado_nav("analista bi", "Estado A", test_buscar.tarjeta_nav(
             "101", "Analista de datos BI", "Ciudad A1, Estado A")), explorar=("analista bi",))
         self.assertIn("exploracion", json.loads(salida.read_text(encoding="utf-8")))
         decisiones = self.sesion / "decisiones.json"
@@ -1878,7 +1878,7 @@ class ImportarBolsaPorNavegador(CopiaFicticia):
     def test_registra_las_candidatas_como_bolsa_de_empleo_y_quedan_pendientes_del_detalle(self):
         tarjeta = test_buscar.tarjeta_nav
         salida = self.buscar(test_buscar.listado_nav(
-            "analista de datos", "Ciudad A1",
+            "analista de datos", "Estado A",
             tarjeta("101", "Analista de datos", "Ciudad A1, Estado A", sueldo="$20,000 Mensual", fecha="2026-12-01"),
             tarjeta("102", "Analista Comercial (Datos)", "Ciudad A1, Estado A"),
             tarjeta("103", "Ejecutivo de ventas", "Ciudad A1, Estado A")))
@@ -1906,7 +1906,7 @@ class ImportarBolsaPorNavegador(CopiaFicticia):
     def test_con_detalles_las_leidas_quedan_listas_para_el_encaje_y_las_demas_pendientes(self):
         tarjeta, detalle = test_buscar.tarjeta_nav, test_buscar.detalle_nav
         salida = self.buscar(
-            test_buscar.listado_nav("analista de datos", "Ciudad A1",
+            test_buscar.listado_nav("analista de datos", "Estado A",
                                     tarjeta("101", "Analista de datos", "Ciudad A1, Estado A", fecha="2026-12-01"),
                                     tarjeta("102", "Analista de datos Jr.", "Ciudad A1, Estado A")),
             detalles={"101": detalle("101", fecha="2026-12-02", sueldo="$25,000 mensuales")}, corte_detalle="captcha")
@@ -1928,16 +1928,16 @@ class ImportarBolsaPorNavegador(CopiaFicticia):
     def test_una_busqueda_cortada_en_el_listado_no_se_compara(self):
         tarjeta = test_buscar.tarjeta_nav
         primera = tarjeta("101", "Analista de datos", "Ciudad A1, Estado A")
-        self.importar(self.buscar(test_buscar.listado_nav("analista de datos", "Ciudad A1", primera,
+        self.importar(self.buscar(test_buscar.listado_nav("analista de datos", "Estado A", primera,
                                                           tarjeta("102", "Analista de datos Jr.", "Ciudad A1")),
                                   fecha_hora="2026-12-05 10:30"))
-        self.importar(self.buscar(test_buscar.listado_nav("analista de datos", "Ciudad A1", primera, total=30,
+        self.importar(self.buscar(test_buscar.listado_nav("analista de datos", "Estado A", primera, total=30,
                                                           corte="bloqueo"), fecha_hora="2026-12-06 10:30"))
         segunda = self.leer("busquedas")[-1]
         self.assertIn("corte por bloqueo en el listado", segunda["cobertura_limitaciones"])
         self.assertEqual(segunda["comparacion_anterior"], "Sin búsqueda comparable")
         # Y la siguiente se compara con la primera, no con la cortada
-        self.importar(self.buscar(test_buscar.listado_nav("analista de datos", "Ciudad A1", primera),
+        self.importar(self.buscar(test_buscar.listado_nav("analista de datos", "Estado A", primera),
                                   fecha_hora="2026-12-07 10:30"))
         self.assertIn("BOL-01, contra BUS-0001: nuevos ninguno; ya conocidos VAC-0001; no observados esta vez, sin "
                       "declararlos cerrados: VAC-0002", self.leer("busquedas")[-1]["comparacion_anterior"])

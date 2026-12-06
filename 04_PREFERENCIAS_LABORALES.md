@@ -1,6 +1,6 @@
 # 04 — Preferencias laborales
 
-**Versión:** 1.12 — 2026-11-30 — Paquete actual (PREF-PAQUETE): el paso 4 de `/configurar` ofrece llenarlo; si el titular lo deja para después, queda «pendiente» hasta la primera oferta.
+**Versión:** 1.13 — 2026-12-06 — La primera forma de `divisiones` es el nombre oficial de la división: con ella se busca el grupo en una bolsa de empleo (PREF-UBICACION).
 **Estado:** plantilla sin llenar. Lo llena el paso 4 de `/configurar` (Preferencias) con las respuestas del titular; los bloques de PREF-UBICACION, PREF-COMPENSACION y PREF-PAQUETE no traen valores.
 
 ## PREF-USO — Interpretación
@@ -56,7 +56,7 @@ Dónde acepta trabajar el titular y desde dónde acepta vacantes remotas. Los lu
 | `paises` | Cada país que nombran `localidades` o `remoto.paises`. La clave es su código ISO 3166-1 alfa-2, en mayúsculas; el valor, la lista de nombres con que lo escriben los anuncios: en español, en inglés, en otro idioma si sus portales lo usan y su código ISO 3166-1 alfa-3 en mayúsculas, porque algunos portales de Workday escriben la ubicación «MEX.Ciudad» |
 | `localidades` | Un grupo por cada lugar donde el titular acepta trabajo presencial o híbrido: una ciudad, varias, una zona metropolitana, una división del país o el país completo. Lista vacía si solo busca remoto |
 | `localidades[].pais` | Código del país del grupo, clave de `paises` |
-| `localidades[].divisiones` | El estado, provincia, departamento u otra división del país que contiene el grupo, con sus abreviaturas usuales. Vacía si el grupo es el país completo o si las localidades no necesitan división para reconocerse |
+| `localidades[].divisiones` | El estado, provincia, departamento u otra división del país que contiene el grupo, con sus abreviaturas usuales y su nombre oficial primero: con él se busca el grupo en una bolsa de empleo, una sola vez, aunque el grupo acepte solo algunas localidades (07/BUS-BOLSAS). Vacía si el grupo es el país completo o si las localidades no necesitan división para reconocerse; un grupo con `nombres` y sin división no se puede buscar en una bolsa |
 | `localidades[].zona` | Nombre de la zona metropolitana que nombró el titular, como referencia; `null` si no nombró una. No se usa para comparar: si los anuncios escriben la zona como ubicación, ese nombre va también en `nombres` |
 | `localidades[].nombres` | Las localidades aceptadas (ciudad, municipio, comuna, distrito o como se llamen en ese país), cada una con las formas en que la escriben los anuncios, como su nombre corto o en inglés. Vacía si el grupo acepta toda su división o todo el país |
 | `localidades[].incluidas` | Opcional, solo en un grupo de división completa (con `divisiones` y sin `nombres`): las localidades de la división que los anuncios escriben sin ella, como «Localidad, País», con las mismas variantes que `nombres`. Si falta, vale `[]` |
@@ -82,6 +82,7 @@ Una ubicación por revisar no se descarta: el script la señala con una línea �
 - Con `localidades` vacía, el alcance no puede ser `"ninguno"`: no habría nada que buscar.
 - Cada `pais` de `localidades` y cada código de `remoto.paises` es una clave de `paises`.
 - `incluidas` va solo en un grupo con `divisiones` no vacía y `nombres` vacía; en los demás, las localidades aceptadas van en `nombres`.
+- La primera forma de `divisiones` es el nombre oficial de la división, como «Estado A» antes de «Edo. A».
 - Los lugares son los que nombró el titular, con el alcance con que los nombró: si nombró una ciudad, va solo la ciudad; si nombró una zona metropolitana, las localidades que confirmó al desglosarla.
 - El bloque cuadra con PREF-MODALIDAD: si el titular acepta presencial o híbrido, `localidades` tiene al menos un grupo; si acepta remoto, el alcance no es `"ninguno"`.
 

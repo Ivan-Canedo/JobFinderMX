@@ -1,6 +1,6 @@
 # 06 — Empresas objetivo y fichas
 
-**Versión:** 1.13 — 2026-12-05 — CAT-BOLSAS: «Ficha de una bolsa», con sus siete puntos y cuándo está incompleta; la skill `/bolsas` da de alta, vuelve a investigar y retira las bolsas, y la línea «Retiradas» guarda los IDs que no se reutilizan.
+**Versión:** 1.14 — 2026-12-06 — CAT-BOLSAS: el campo `pais` de una bolsa busca los lugares de búsqueda de la región, uno por grupo (07/BUS-BOLSAS).
 **Estado:** plantilla sin empresas. Las agrega el paso 7 de `/configurar` (Empresas), cada una con su ficha y la configuración de su plataforma de reclutamiento.
 
 ## CAT-EMPRESAS — Catálogo
@@ -201,7 +201,7 @@ Una bolsa de empleo es un sitio donde los empleadores publican sus vacantes y do
   | Campo | Qué lleva |
   | --- | --- |
   | `adaptador` | `navegador`, en minúsculas. Otro valor deja la bolsa como `[FALLO]` |
-  | `pais` | El código ISO 3166-1 alfa-2 del país de la bolsa: se buscan los lugares de la región de 04 en ese país y, si el alcance del remoto lo incluye, todo el país con el filtro remoto. Si no hay ninguno de los dos, la bolsa sale como `[FALLO]` |
+  | `pais` | El código ISO 3166-1 alfa-2 del país de la bolsa: se buscan los lugares de búsqueda de la región de 04 en ese país (07/BUS-BOLSAS, «Consultas») y, si el alcance del remoto lo incluye, todo el país con el filtro remoto. Si no hay ninguno de los dos, la bolsa sale como `[FALLO]` |
   | `pausa` | Los segundos fijos entre dos páginas. La plantilla usa 5 |
   | `paginas` | Las páginas que se leen como máximo de cada listado. La plantilla usa 3 |
   | `detalles` | Los detalles que se leen como máximo en cada pedido. La plantilla usa 10 |
