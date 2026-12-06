@@ -5,7 +5,8 @@ Uso, con el Python de un entorno virtual que tiene openpyxl (CONTRIBUTING, «Pru
 
 Sin openpyxl, se saltan. Cada prueba arma una copia ficticia con el script, el 08 y el 11 de la plantilla,
 un 04 con la zona horaria y un 06 con empresas ficticias. Los datos son sintéticos. La entrada de importar
-sale de correr buscar.py en la copia contra el portal falso de Workday de sus pruebas.
+sale de correr buscar.py en la copia contra el portal falso de Workday de sus pruebas o, para una bolsa de empleo,
+con un archivo de extracción y sin red.
 """
 import contextlib
 import datetime as dt
@@ -22,8 +23,7 @@ import unittest
 from unittest import mock
 
 import test_buscar
-from test_buscar import (TABLA_DE_PAISES, ConOccFalso, OccFalso, WorkdayFalso, anuncio_occ, ficha, grupo, preferencias,
-                         terminos)
+from test_buscar import TABLA_DE_PAISES, WorkdayFalso, ficha, grupo, preferencias, terminos
 from test_buscar import modulo_04 as modulo_04_con_region, modulo_06 as modulo_06_con_fichas
 
 RAIZ = pathlib.Path(__file__).resolve().parents[2]
@@ -1297,33 +1297,35 @@ class Migrar(CopiaFicticia):
 
 EN_A1 = preferencias([grupo("XA", ["Estado A"], ["Ciudad A1"])])
 TERMINOS = terminos(ROL_01=(["analista de datos"], ["analista de datos"]))
-CONSULTA = ("analista-de-datos", "ciudad-a1")
-DETALLE_OCC = OccFalso.SITIO + "/empleo/oferta/"
+ANUNCIO = test_buscar.BOLSA_FICTICIA + "/vacante/"
+BOLSA = test_buscar.ConExtraccion.BOLSA
+
+
+def slug(termino):
+    return re.sub(r"[^a-z0-9]+", "-", termino.lower()).strip("-")
+
+
+def de_los_terminos(jid, titulo, *slugs, **campos):
+    """Una tarjeta de la bolsa en Ciudad A1 que traen esos términos (sus slugs); campos, los de la tarjeta."""
+    return {**test_buscar.tarjeta_nav(jid, titulo, "Ciudad A1, Estado A", **campos), "en": list(slugs)}
 
 
 def tarjetas(**titulos):
-    """Anuncios de OCC en Ciudad A1, traídos por «analista de datos»: {job ID con «j» delante: título o
-    (título, {campos})}."""
-    anuncios = []
-    for jid, t in titulos.items():
-        t, campos = t if isinstance(t, tuple) else (t, {})
-        anuncios.append(anuncio_occ(jid[1:], "Ciudad A1, Estado A", CONSULTA, titulo=t, **campos))
-    return anuncios
+    """Tarjetas de la bolsa en Ciudad A1, traídas por «analista de datos»: {job ID con «j» delante: título o
+    (título, {campos de la tarjeta})}."""
+    return [de_los_terminos(jid[1:], *((t, {}) if isinstance(t, str) else t)[:1], "analista-de-datos",
+                            **((t, {}) if isinstance(t, str) else t)[1]) for jid, t in titulos.items()]
 
 
 # 101 encaja; 102 y 103 son dudosas; 104 es ruido.
-PRIMERA_OCC = tarjetas(j101=("Analista de datos", {"empresa": "Empresa confidencial",
-                                                   "sueldo": "$20,000 - $25,000 Mensual"}),
-                       j102=("Analista de Estrategia y Datos", {"empresa": "Empresa Literal B"}),
-                       j103="Analista Comercial (Datos)", j104="Ejecutivo de ventas")
+PRIMERA_BOLSA = tarjetas(j101=("Analista de datos", {"sueldo": "$20,000 - $25,000 Mensual", "fecha": "2026-11-20"}),
+                   j102=("Analista de Estrategia y Datos", {"empresa": "Empresa Literal B"}),
+                   j103="Analista Comercial (Datos)", j104="Ejecutivo de ventas")
 
 
-class ConOccEnLaCopia(CopiaFicticia):
-    """Una copia con buscar.py y la bolsa BOL-01 en OCC falso, para importar sus búsquedas."""
-
-    escribir = test_buscar.CopiaFicticia.escribir
-    buscar_en_red = ConOccFalso.buscar_bolsa
-    BOLSA = ConOccFalso.BOLSA
+class ConBolsaEnLaCopia(CopiaFicticia):
+    """Una copia con buscar.py y la bolsa BOL-01 por navegador, para importar sus búsquedas. buscar.py se corre como
+    proceso y sin red, con un archivo de extracción armado con las tarjetas de cada prueba."""
 
     def setUp(self):
         super().setUp()
@@ -1332,17 +1334,58 @@ class ConOccEnLaCopia(CopiaFicticia):
                                                                 encoding="utf-8")
         self.sesion = self.dir / "sesion"
         self.sesion.mkdir()
-        self.escribir(test_buscar.modulo_04(EN_A1), modulo_06_con_fichas({}, {"BOL-01": self.BOLSA}))
+        test_buscar.CopiaFicticia.escribir(self, test_buscar.modulo_04(EN_A1),
+                                           modulo_06_con_fichas({}, {"BOL-01": BOLSA}))
         self.ok("crear")
 
-    def buscar(self, anuncios, *ids, empresas=None, codigo_esperado=0, terminos=TERMINOS, reto=False):
-        """Corre buscar.py de la copia contra OCC falso (y el portal de cada empresa), con esos términos en 05 y el
-        reto de OCC falso, y devuelve la ruta de su salida JSON."""
-        salida, _ = self.buscar_en_red(EN_A1, OccFalso(anuncios, reto=reto), terminos, *(ids or ["BOL-01"]), empresas=empresas,
-                                       codigo_esperado=codigo_esperado)
-        ruta = self.sesion / f"busqueda_{len(list(self.sesion.iterdir()))}.json"
-        ruta.write_text(json.dumps(salida, ensure_ascii=False), encoding="utf-8")
-        return ruta
+    def buscar(self, anuncios, terminos=TERMINOS, detalles=(), cortes=None, corte_detalle=None, explorar=(),
+               estado=None, fecha_hora=None, codigo_esperado=0):
+        """Corre buscar.py de la copia con esos términos en 05 y un archivo de extracción con un listado por término
+        en Ciudad A1, con las tarjetas que trae cada uno (su «en»). detalles: los job IDs cuyo detalle leyó el
+        agente; cortes: {slug del término: corte de su listado}; explorar: los términos de una exploración, que
+        reemplazan a los de 05; estado: la ruta del estado de bolsas; fecha_hora: la de la salida, para que cada
+        búsqueda sea distinta. Devuelve (la ruta de su salida JSON, stderr)."""
+        test_buscar.CopiaFicticia.escribir(self, modulo_05_texto=test_buscar.modulo_05(terminos))
+        lista = explorar or dict.fromkeys(t for f in terminos.values() for t in f["terminos"])
+        listados = [test_buscar.listado_nav(t, "Ciudad A1",
+                                            *({k: v for k, v in a.items() if k != "en"} for a in anuncios
+                                              if slug(t) in a["en"]), corte=(cortes or {}).get(slug(t)))
+                    for t in lista]
+        extraccion = {"formato": "extraccion-bolsa", "version": 1, "bolsa_id": "BOL-01", "copia": str(self.dir),
+                      "fecha_hora": "2026-12-05 10:30", "listados": listados,
+                      "detalles": {jid: test_buscar.detalle_nav(jid) for jid in detalles},
+                      "corte_detalle": corte_detalle}
+        n = len(list(self.sesion.iterdir()))
+        entrada, salida = self.sesion / f"extraccion_{n}.json", self.sesion / f"busqueda_{n}.json"
+        entrada.write_text(json.dumps(extraccion, ensure_ascii=False), encoding="utf-8")
+        r = subprocess.run([sys.executable, "-I", "-B", "-c", test_buscar.SIN_RED,
+                            str(self.dir / "herramientas" / "buscar.py"), "BOL-01", "--extraccion", str(entrada),
+                            "--salida", str(salida), *(("--explorar", *explorar) if explorar else ()),
+                            *(("--estado", str(estado)) if estado else ())],
+                           capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, codigo_esperado, r.stderr)
+        if fecha_hora:
+            datos = json.loads(salida.read_text(encoding="utf-8"))
+            datos["fecha_hora"] = fecha_hora
+            salida.write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
+        return salida, r.stderr
+
+    def buscar_empresa(self, portal):
+        """Corre buscar.py de la copia en EMP-ACME con el portal falso de Workday y devuelve la ruta de su salida."""
+        especificacion = importlib.util.spec_from_file_location("buscar_copia", self.dir / "herramientas" / "buscar.py")
+        script = importlib.util.module_from_spec(especificacion)
+        especificacion.loader.exec_module(script)
+        script.pedir, portal.script = portal, script
+        salida = self.sesion / f"busqueda_{len(list(self.sesion.iterdir()))}.json"
+        errores, codigo = io.StringIO(), 0
+        with mock.patch.object(sys, "argv", ["buscar.py", "EMP-ACME", "--salida", str(salida)]), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(errores):
+            try:
+                script.main()
+            except SystemExit as e:
+                codigo = e.code
+        self.assertEqual(codigo, 0, errores.getvalue())
+        return salida
 
     def importar(self, salida, decisiones):
         ruta = self.sesion / "decisiones.json"
@@ -1350,7 +1393,7 @@ class ConOccEnLaCopia(CopiaFicticia):
         return self.correr("importar", str(salida), str(ruta))
 
     def decisiones(self, revisar=None, pendientes="Ninguno"):
-        return {"solicitud_alcance": "BOL-01 con la región de 04", "recursos_versiones": "07 v1.13 | 05 v1.1",
+        return {"solicitud_alcance": "BOL-01 con la región de 04", "recursos_versiones": "07 v1.17 | 05 v1.1",
                 "no_revisado_pendientes": pendientes, "revisar": revisar or {}}
 
     def de_los_titulos(self, **mas):
@@ -1359,7 +1402,8 @@ class ConOccEnLaCopia(CopiaFicticia):
                 "103": {"titulo": "Descartar", "motivo_titulo": "es un puesto comercial"}, **mas}
 
     def importar_primera(self):
-        r = self.importar(self.buscar(PRIMERA_OCC), self.decisiones({"BOL-01": self.de_los_titulos()}))
+        salida, _ = self.buscar(PRIMERA_BOLSA, detalles=("101", "102", "103"))
+        r = self.importar(salida, self.decisiones({"BOL-01": self.de_los_titulos()}))
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout)
 
@@ -1371,7 +1415,7 @@ class ConOccEnLaCopia(CopiaFicticia):
         self.assertNotIn("Traceback", r.stderr)
 
 
-class ImportarBolsa(ConOccEnLaCopia):
+class ImportarBolsa(ConBolsaEnLaCopia):
     """importar registra las vacantes de una bolsa de empleo (07/BUS-REGISTRO, 11/REG-IDENTIDAD)."""
 
     def test_registra_las_que_encajan_y_las_dudosas_conservadas_con_la_bolsa_como_fuente(self):
@@ -1383,7 +1427,7 @@ class ImportarBolsa(ConOccEnLaCopia):
         self.assertEqual([(v["job_id"], v["empresa_id"], v["bolsa_id"], v["empresa_literal"]) for v in vacantes],
                          [("101", "", "BOL-01", "Empresa confidencial"), ("102", "", "BOL-01", "Empresa Literal B")])
         self.assertEqual(vacantes[0]["sueldo_literal"], "$20,000 - $25,000 Mensual")
-        self.assertEqual(vacantes[0]["url_oficial"], DETALLE_OCC + "101")
+        self.assertEqual(vacantes[0]["url_oficial"], ANUNCIO + "101")
         self.assertEqual(vacantes[0]["region_relacionada"], "Dentro")
         self.assertEqual(vacantes[0]["fecha_publicacion"], "2026-11-20")
         observaciones = self.leer("observaciones")
@@ -1393,21 +1437,20 @@ class ImportarBolsa(ConOccEnLaCopia):
         self.assertIn("título conservado: la estrategia de datos es de la familia", observaciones[1]["motivo"])
 
         [busqueda] = self.leer("busquedas")
-        self.assertIn("BOL-01: Listado de OCC Mundial", busqueda["fuentes_consultas_filtros"])
+        self.assertIn("BOL-01: Listado leído con el navegador del agente", busqueda["fuentes_consultas_filtros"])
         self.assertIn("términos: «analista de datos»", busqueda["fuentes_consultas_filtros"])
         self.assertEqual(busqueda["cobertura_limitaciones"],
                          "BOL-01: 4 únicos de 4, completa; detalle leído en 2 de 2; títulos: 1 encajan, 2 dudosas "
                          "(1 conservadas), 1 ruido; rendimiento: «analista de datos»: 4 traídas, 1 encajan, 2 dudosas, "
-                         "3 candidatas; detalle de la bolsa: 3 candidatas, 0 anteriores, 3 pedidos, 3 leídos («101», "
-                         "«102», «103»), sin bloqueo")
+                         "3 candidatas; detalle de la bolsa: 3 candidatas, 0 anteriores, 3 leídos («101», «102», "
+                         "«103»), 0 por leer, sin corte")
         self.assertEqual(busqueda["comparacion_anterior"], "Sin búsqueda comparable")
 
     def test_la_segunda_importacion_reconoce_la_vacante_por_bolsa_y_job_id(self):
         self.importar_primera()
-        segunda = tarjetas(j101=("Analista de datos", {"empresa": "Empresa confidencial",
-                                                       "sueldo": "$22,000 - $26,000 Mensual"}),
+        segunda = tarjetas(j101=("Analista de datos", {"sueldo": "$22,000 - $26,000 Mensual", "fecha": "2026-11-20"}),
                            j105="Analista de datos Jr.")
-        r = self.importar(self.buscar(segunda), self.decisiones())
+        r = self.importar(self.buscar(segunda)[0], self.decisiones())
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(json.loads(r.stdout)["vacantes"], ["VAC-0001 · Analista de datos · —",
                                                             "VAC-0003 · Analista de datos Jr. · —"])
@@ -1423,7 +1466,7 @@ class ImportarBolsa(ConOccEnLaCopia):
                          "declararlos cerrados: VAC-0002; cambios: VAC-0001 (sueldo_literal)")
 
     def test_una_dudosa_sin_decidir_o_una_decision_de_titulo_invalida_se_rechaza(self):
-        salida = self.buscar(PRIMERA_OCC)
+        salida, _ = self.buscar(PRIMERA_BOLSA)
         r = self.importar(salida, self.decisiones({"BOL-01": {"102": self.de_los_titulos()["102"]}}))
         self.assertRechaza(r, "BOL-01, 103", "revisar título", "titulo")
         r = self.importar(salida, self.decisiones({"BOL-01": self.de_los_titulos(
@@ -1433,27 +1476,14 @@ class ImportarBolsa(ConOccEnLaCopia):
         self.assertEqual(self.leer("vacantes"), [])
 
     def test_rechaza_la_salida_de_una_exploracion_de_terminos(self):
-        salida = self.buscar(PRIMERA_OCC, "BOL-01", "--explorar", "analista de datos")
+        salida, _ = self.buscar(PRIMERA_BOLSA, explorar=("analista de datos",))
         self.assertIn("exploracion", json.loads(salida.read_text(encoding="utf-8")))
         r = self.importar(salida, self.decisiones({"BOL-01": self.de_los_titulos()}))
         self.assertRechaza(r, "exploración de términos", "--explorar", "BOL-01")
         self.assertEqual(self.leer("busquedas"), [])
 
-    def test_una_bolsa_detenida_por_la_senal_registra_lo_entregado_si_se_declara(self):
-        anuncios = tarjetas(j101="Analista de datos", j105=("Analista de datos Sr.", {"detalle": "abuso"}),
-                            j106="Analista de datos Jr.")
-        salida = self.buscar(anuncios, codigo_esperado=1)
-        self.assertRechaza(self.importar(salida, self.decisiones()), "BOL-01: salió como [FALLO]",
-                           "no_revisado_pendientes")
-        r = self.importar(salida, self.decisiones(pendientes="BOL-01: [FALLO] señal anti-bot en el detalle"))
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(len(self.leer("vacantes")), 3)
-        busqueda = self.leer("busquedas")[0]
-        self.assertIn("BOL-01: [FALLO]", busqueda["cobertura_limitaciones"])
-        self.assertIn("detalle leído en 1 de 3", busqueda["cobertura_limitaciones"])
-
     def test_bolsa_id_fuera_del_catalogo_o_sin_ninguna_fuente_se_rechaza(self):
-        salida = self.buscar(PRIMERA_OCC)
+        salida, _ = self.buscar(PRIMERA_BOLSA)
         datos = json.loads(salida.read_text(encoding="utf-8"))
         datos["bolsas"][0]["bolsa_id"] = "BOL-99"
         for v in datos["bolsas"][0]["vacantes"]:
@@ -1471,7 +1501,7 @@ class ImportarBolsa(ConOccEnLaCopia):
         self.archivo.unlink()
         self.ok("crear")
         (self.dir / "06_EMPRESAS_OBJETIVO.md").write_text(
-            modulo_06_con_fichas({"EMP-XA": ficha("EMP-XA", {})}, {"BOL-01": self.BOLSA}), encoding="utf-8")
+            modulo_06_con_fichas({"EMP-XA": ficha("EMP-XA", {})}, {"BOL-01": BOLSA}), encoding="utf-8")
         for caso, (entrada, texto) in {
                 "sin fuente": (vacante(), "empresa_id: es obligatoria"),
                 "con las dos": (vacante(empresa_id="EMP-XA", bolsa_id="BOL-01"), "no de las dos")}.items():
@@ -1479,11 +1509,12 @@ class ImportarBolsa(ConOccEnLaCopia):
                 self.assertRechazaSinEscribir("agregar", entrada, texto)
 
     def test_una_vacante_de_bolsa_y_la_de_su_empresa_se_ligan_con_duplicado_de(self):
-        empresas = {"EMP-ACME": WorkdayFalso([anuncio("R-1", "Ciudad A1, País A")])}
-        self.escribir(None, modulo_06_con_fichas({}, {"BOL-01": self.BOLSA}))
+        acme = ficha("EMP-ACME", {"plataforma": "workday", "portal": WorkdayFalso.PORTAL, "consulta": None})
+        (self.dir / "06_EMPRESAS_OBJETIVO.md").write_text(modulo_06_con_fichas({"EMP-ACME": acme}, {"BOL-01": BOLSA}),
+                                                          encoding="utf-8")
         self.importar_primera()
-        self.assertEqual(self.importar(self.buscar([], "EMP-ACME", empresas=empresas), self.decisiones()).returncode,
-                         0)
+        portal = WorkdayFalso([anuncio("R-1", "Ciudad A1, País A")])
+        self.assertEqual(self.importar(self.buscar_empresa(portal), self.decisiones()).returncode, 0)
         empresa = self.leer("vacantes", "--id", "VAC-0003")[0]
         self.assertEqual((empresa["empresa_id"], empresa["job_id"]), ("EMP-ACME", "R-1"))
         # El agente confirma el duplicado y lo fusiona (11/REG-IDENTIDAD): la de bolsa, más antigua, es la canónica.
@@ -1492,8 +1523,8 @@ class ImportarBolsa(ConOccEnLaCopia):
             "vacantes": [{"vacante_id": "VAC-0001", "ultima_observacion_id": "OBS-0003"},
                          {"vacante_id": "VAC-0003", "duplicado_de": "VAC-0001", "ultima_observacion_id": ""}]})
         bolsa = self.leer("vacantes", "--id", "VAC-0001")[0]
-        empresas["EMP-ACME"] = WorkdayFalso([anuncio("R-1", "Ciudad A1, País A"), anuncio("R-2", "Ciudad A1, País A")])
-        r = self.importar(self.buscar([], "EMP-ACME", empresas=empresas), self.decisiones())
+        portal = WorkdayFalso([anuncio("R-1", "Ciudad A1, País A"), anuncio("R-2", "Ciudad A1, País A")])
+        r = self.importar(self.buscar_empresa(portal), self.decisiones())
         self.assertEqual(r.returncode, 0, r.stderr)
         # El anuncio de la empresa suma su observación a la canónica, sin otra fila ni cambiarle los campos.
         self.assertEqual(json.loads(r.stdout)["vacantes"], ["VAC-0001 · Puesto R-1 · —", "VAC-0004 · Puesto R-2 · —"])
@@ -1505,11 +1536,10 @@ class ImportarBolsa(ConOccEnLaCopia):
         self.assertIn("ya conocidos VAC-0001", self.leer("busquedas", "--id", tercera)[0]["comparacion_anterior"])
 
     def test_la_tabla_resumen_muestra_la_empresa_literal_y_las_que_les_falta_el_detalle(self):
-        anuncios = tarjetas(j101=("Analista de datos", {"empresa": "Empresa confidencial", "publicada": hace(3)}),
-                            j105=("Analista de datos Sr.", {"sueldo": "$30,000 Mensual", "detalle": "abuso"}),
-                            j106=("Becario analista de datos", {"empresa": "Empresa Literal C", "detalle": "abuso"}))
-        r = self.importar(self.buscar(anuncios, codigo_esperado=1),
-                          self.decisiones(pendientes="BOL-01: [FALLO] señal anti-bot en el detalle"))
+        anuncios = tarjetas(j101=("Analista de datos", {"fecha": hace(3)}),
+                            j105=("Analista de datos Sr.", {"sueldo": "$30,000 Mensual"}),
+                            j106=("Becario analista de datos", {"empresa": "Empresa Literal C"}))
+        r = self.importar(self.buscar(anuncios, detalles=("101",))[0], self.decisiones())
         self.assertEqual(r.returncode, 0, r.stderr)
         ids = {v["job_id"]: v["vacante_id"] for v in self.leer("vacantes")}
         observacion = {o["vacante_id"]: o["observacion_id"] for o in self.leer("observaciones")}
@@ -1548,20 +1578,17 @@ DESPUES = terminos(ROL_01=(["analista de datos", "ingeniero de datos"],
                            ["analista de datos", "cientifico de datos", "ingeniero de datos"]))
 
 
-def de_los_terminos(jid, titulo, *slugs):
-    """Un anuncio de OCC en Ciudad A1 que traen esos términos (sus slugs)."""
-    return anuncio_occ(jid, "Ciudad A1, Estado A", *((s, "ciudad-a1") for s in slugs), titulo=titulo)
-
-
-class ComparacionDeBolsas(ConOccEnLaCopia):
+class ComparacionDeBolsas(ConBolsaEnLaCopia):
     """comparacion_anterior de una bolsa cuyos términos cambiaron: solo cuentan los términos comunes (07/BUS-COBERTURA).
     """
 
+    def importar_busqueda(self, anuncios, terminos=TERMINOS, **opciones):
+        r = self.importar(self.buscar(anuncios, terminos, **opciones)[0], self.decisiones())
+        self.assertEqual(r.returncode, 0, r.stderr)
+
     def dos_busquedas(self, primera, segunda):
-        r = self.importar(self.buscar(primera, terminos=ANTES), self.decisiones())
-        self.assertEqual(r.returncode, 0, r.stderr)
-        r = self.importar(self.buscar(segunda, terminos=DESPUES), self.decisiones())
-        self.assertEqual(r.returncode, 0, r.stderr)
+        self.importar_busqueda(primera, ANTES)
+        self.importar_busqueda(segunda, DESPUES)
         return {v["job_id"]: v["vacante_id"] for v in self.leer("vacantes")}, self.leer("busquedas")[-1]
 
     def test_solo_cuentan_como_no_observadas_las_que_trajo_un_termino_comun(self):
@@ -1581,87 +1608,68 @@ class ComparacionDeBolsas(ConOccEnLaCopia):
                          f"no comparables, sin un término común que las trajera: {ids['202']}")
 
     def test_la_observacion_anota_los_terminos_que_trajeron_la_vacante(self):
-        self.importar(self.buscar([de_los_terminos("201", "Analista de datos", "analista-de-datos",
-                                                   "cientifico-de-datos")], terminos=ANTES), self.decisiones())
+        self.importar_busqueda([de_los_terminos("201", "Analista de datos", "analista-de-datos",
+                                                "cientifico-de-datos")], ANTES)
         [o] = self.leer("observaciones")
         self.assertTrue(o["motivo"].endswith("; traída por «analista de datos», «cientifico de datos»"), o["motivo"])
 
     def test_los_terminos_cierran_el_motivo_aunque_cambie_un_campo(self):
-        primera = [de_los_terminos("201", "Analista de datos", "analista-de-datos"),
-                   de_los_terminos("202", "Analista de datos Sr.", "analista-de-datos")]
-        self.importar(self.buscar(primera, terminos=ANTES), self.decisiones())
-        cambiada = [de_los_terminos("201", "Analista de datos II", "analista-de-datos", "cientifico-de-datos")]
-        r = self.importar(self.buscar(cambiada, terminos=ANTES), self.decisiones())
-        self.assertEqual(r.returncode, 0, r.stderr)
+        self.importar_busqueda([de_los_terminos("201", "Analista de datos", "analista-de-datos"),
+                                de_los_terminos("202", "Analista de datos Sr.", "analista-de-datos")], ANTES)
+        self.importar_busqueda([de_los_terminos("201", "Analista de datos II", "analista-de-datos",
+                                                "cientifico-de-datos")], ANTES)
         o = self.leer("observaciones")[-1]
         self.assertIn("titulo: «Analista de datos» → «Analista de datos II»", o["motivo"])
         self.assertTrue(o["motivo"].endswith("; traída por «analista de datos», «cientifico de datos»"), o["motivo"])
         # En la tercera, sin «cientifico de datos», la 201 la trajo un término común
-        r = self.importar(self.buscar([], terminos=DESPUES), self.decisiones())
+        self.importar_busqueda([], DESPUES)
         self.assertIn("no observados esta vez, sin declararlos cerrados: VAC-0001; no comparables",
                       self.leer("busquedas")[-1]["comparacion_anterior"])
 
-    def test_una_bolsa_bloqueada_en_el_listado_no_es_comparable(self):
-        """Sin remoto en 04, «analista de datos» lista Ciudad A1 completa antes del reto en «ingeniero de datos»: los
-        lugares coinciden, pero los términos que no se listaron no pueden dar no observadas."""
-        self.importar(self.buscar([de_los_terminos("201", "Analista de datos", "analista-de-datos")],
-                                  terminos=ANTES), self.decisiones())
-        r = self.importar(self.buscar([], terminos=DESPUES, reto={"ingeniero-de-datos"}, codigo_esperado=1),
-                          self.decisiones(pendientes="BOL-01: [FALLO] reto en el listado"))
-        self.assertEqual(r.returncode, 0, r.stderr)
+    def test_una_bolsa_cortada_en_el_listado_no_es_comparable(self):
+        """«analista de datos» lista Ciudad A1 completa y un captcha corta «ingeniero de datos»: los lugares
+        coinciden, pero los términos que no se listaron no pueden dar no observadas."""
+        self.importar_busqueda([de_los_terminos("201", "Analista de datos", "analista-de-datos")], ANTES)
+        self.importar_busqueda([], DESPUES, cortes={"ingeniero-de-datos": "captcha"})
         self.assertEqual(self.leer("busquedas")[-1]["comparacion_anterior"], "Sin búsqueda comparable")
 
     def test_sin_terminos_comunes_no_hay_busqueda_comparable(self):
-        r = self.importar(self.buscar([de_los_terminos("202", "Cientifico de datos", "cientifico-de-datos")],
-                                      terminos=terminos(ROL_01=(["cientifico de datos"], ["cientifico de datos"]))),
-                          self.decisiones())
-        self.assertEqual(r.returncode, 0, r.stderr)
-        r = self.importar(self.buscar([de_los_terminos("201", "Analista de datos", "analista-de-datos")]),
-                          self.decisiones())
-        self.assertEqual(r.returncode, 0, r.stderr)
+        self.importar_busqueda([de_los_terminos("202", "Cientifico de datos", "cientifico-de-datos")],
+                               terminos(ROL_01=(["cientifico de datos"], ["cientifico de datos"])))
+        self.importar_busqueda([de_los_terminos("201", "Analista de datos", "analista-de-datos")])
         self.assertEqual(self.leer("busquedas")[-1]["comparacion_anterior"], "Sin búsqueda comparable")
 
     def anterior_sin_sus_terminos(self):
         """Una primera búsqueda cuya observación se registró antes de anotar los términos que trajeron la vacante."""
-        self.importar(self.buscar([de_los_terminos("201", "Analista de datos", "analista-de-datos")], terminos=ANTES),
-                      self.decisiones())
+        self.importar_busqueda([de_los_terminos("201", "Analista de datos", "analista-de-datos")], ANTES)
         [o] = self.leer("observaciones")
         self.ok("actualizar", entrada={"observaciones": [
             {"observacion_id": o["observacion_id"], "motivo": o["motivo"].split("; traída por")[0]}]})
 
     def test_sin_los_terminos_de_cada_vacante_compara_todo_si_no_se_quito_ningun_termino(self):
         self.anterior_sin_sus_terminos()
-        mas = terminos(ROL_01=(["analista de datos", "cientifico de datos", "ingeniero de datos"],
-                               ["analista de datos"]))
-        self.assertEqual(self.importar(self.buscar([], terminos=mas), self.decisiones()).returncode, 0)
+        self.importar_busqueda([], terminos(ROL_01=(["analista de datos", "cientifico de datos", "ingeniero de datos"],
+                                                    ["analista de datos"])))
         self.assertIn("no observados esta vez, sin declararlos cerrados: VAC-0001",
                       self.leer("busquedas")[-1]["comparacion_anterior"])
 
     def test_sin_los_terminos_de_cada_vacante_no_compara_ninguna_si_se_quito_un_termino(self):
         self.anterior_sin_sus_terminos()
-        self.assertEqual(self.importar(self.buscar([], terminos=DESPUES), self.decisiones()).returncode, 0)
+        self.importar_busqueda([], DESPUES)
         self.assertIn("no observados esta vez, sin declararlos cerrados: ninguno; no comparables, sin un término común "
                       "que las trajera: VAC-0001", self.leer("busquedas")[-1]["comparacion_anterior"])
 
 
-class ReanudacionDeBolsas(ConOccEnLaCopia):
-    """estado-bolsas y buscar.py --estado: la reanudación del detalle y el freno, por las dos líneas de comandos
-    (07/BUS-BOLSAS, ADR 0010)."""
+class ReanudacionDeBolsas(ConBolsaEnLaCopia):
+    """estado-bolsas y buscar.py --estado: la reanudación del detalle, por las dos líneas de comandos (07/BUS-BOLSAS)."""
 
-    BLOQUEADA = "BOL-01: [FALLO] señal anti-bot en el detalle"
-
-    def buscar_y_importar(self, anuncios, dia, *argumentos, codigo_esperado=0, pendientes="Ninguno"):
-        """Busca en OCC falso con esos argumentos de buscar.py e importa la salida con la fecha_hora del día dado, para
-        que cada búsqueda sea distinta. Devuelve OCC falso, para ver qué detalles se pidieron, y stderr del script."""
-        occ = OccFalso(anuncios)
-        salida, errores = self.buscar_en_red(EN_A1, occ, TERMINOS, "BOL-01", *argumentos,
-                                             codigo_esperado=codigo_esperado)
-        salida["fecha_hora"] = f"2026-11-{dia:02d} 10:00"
-        ruta = self.sesion / f"busqueda_{dia}.json"
-        ruta.write_text(json.dumps(salida, ensure_ascii=False), encoding="utf-8")
-        r = self.importar(ruta, self.decisiones(pendientes=pendientes))
+    def buscar_e_importar(self, anuncios, dia, **opciones):
+        """Busca con esas opciones e importa la salida con la fecha_hora del día dado, para que cada búsqueda sea
+        distinta. Devuelve la bolsa de la salida y stderr del script."""
+        salida, errores = self.buscar(anuncios, fecha_hora=f"2026-11-{dia:02d} 10:00", **opciones)
+        r = self.importar(salida, self.decisiones())
         self.assertEqual(r.returncode, 0, r.stderr)
-        return occ, errores
+        return json.loads(salida.read_text(encoding="utf-8"))["bolsas"][0], errores
 
     def estado(self):
         """El estado de bolsas, en un archivo de la sesión: (su contenido, su ruta)."""
@@ -1670,34 +1678,35 @@ class ReanudacionDeBolsas(ConOccEnLaCopia):
         ruta.write_text(json.dumps(estado, ensure_ascii=False), encoding="utf-8")
         return estado, ruta
 
-    def test_tras_un_bloqueo_en_el_segundo_detalle_la_siguiente_busqueda_pide_solo_los_pendientes(self):
-        anuncios = tarjetas(j501=("Analista de datos", {"cuando": "Hoy"}),
-                            j502=("Analista de datos Sr.", {"cuando": "Ayer", "detalle": "abuso"}),
-                            j503=("Analista de datos Jr.", {"cuando": "Hace 2 días"}))
-        self.buscar_y_importar(anuncios, 20, codigo_esperado=1, pendientes=self.BLOQUEADA)
+    def test_tras_un_corte_en_el_detalle_la_siguiente_busqueda_lee_primero_los_pendientes(self):
+        anuncios = tarjetas(j501=("Analista de datos", {"fecha": "2026-11-20"}),
+                            j502=("Analista de datos Sr.", {"fecha": "2026-11-19"}),
+                            j503=("Analista de datos Jr.", {"fecha": "2026-11-18"}))
+        self.buscar_e_importar(anuncios, 20, detalles=("501",), corte_detalle="bloqueo")
         [busqueda] = self.leer("busquedas")
-        self.assertIn("; detalle de la bolsa: 3 candidatas, 0 anteriores, 2 pedidos, 1 leídos («501»), bloqueo en el "
-                      "detalle, petición 2 (scraping abuse, HTTP 403)", busqueda["cobertura_limitaciones"])
+        self.assertIn("; detalle de la bolsa: 3 candidatas, 0 anteriores, 1 leídos («501»), 0 por leer, corte por "
+                      "bloqueo en el detalle", busqueda["cobertura_limitaciones"])
         estado, ruta = self.estado()
-        self.assertEqual(estado, {"formato": "estado-bolsas", "version": 1,
+        # La versión 2 del estado, sin bloqueos_seguidos: el freno salió con OCC por script
+        self.assertEqual(estado, {"formato": "estado-bolsas", "version": 2,
                                   "copia": str(self.dir.resolve()), "generado": estado["generado"],
                                   "bolsas": {"BOL-01": {"con_detalle_o_evaluacion": ["501"],
-                                                        "pendientes": ["502", "503"], "bloqueos_seguidos": 0}}})
+                                                        "pendientes": ["502", "503"]}}})
 
-        # El mismo día, ya sin bloqueo: solo los pendientes
-        del anuncios[1]["detalle"]
-        occ, errores = self.buscar_y_importar(anuncios, 21, "--estado", str(ruta))
-        self.assertEqual(occ.detalles, ["502", "503"])
+        # Otro día, la primera vuelta dice que lea los pendientes, y la segunda los trae
+        mas_nueva = tarjetas(j504=("Analista de datos", {"fecha": "2026-11-21"}))
+        r, errores = self.buscar_e_importar(anuncios + mas_nueva, 21, estado=ruta)
+        self.assertEqual(r["detalle"]["por_leer"], ["502", "503", "504"])
         self.assertIn("1 con detalle o evaluación de búsquedas anteriores", errores)
-        busqueda = self.leer("busquedas", "--id", "BUS-0002")[0]
-        self.assertIn("; detalle de la bolsa: 2 candidatas, 1 anteriores, 2 pedidos, 2 leídos («502», «503»), sin "
-                      "bloqueo", busqueda["cobertura_limitaciones"])
+        r, _ = self.buscar_e_importar(anuncios + mas_nueva, 22, estado=ruta, detalles=("502", "503", "504"))
+        busqueda = self.leer("busquedas")[-1]
+        self.assertIn("; detalle de la bolsa: 3 candidatas, 1 anteriores, 3 leídos («502», «503», «504»), 0 por "
+                      "leer, sin corte", busqueda["cobertura_limitaciones"])
         self.assertEqual(self.estado()[0]["bolsas"]["BOL-01"],
-                         {"con_detalle_o_evaluacion": ["501", "502", "503"], "pendientes": [], "bloqueos_seguidos": 0})
+                         {"con_detalle_o_evaluacion": ["501", "502", "503", "504"], "pendientes": []})
 
     def test_una_vacante_evaluada_sin_detalle_no_queda_pendiente(self):
-        anuncios = tarjetas(j601=("Becario analista de datos", {"detalle": "abuso"}), j602="Analista de datos")
-        self.buscar_y_importar(anuncios, 20, codigo_esperado=1, pendientes=self.BLOQUEADA)
+        self.buscar_e_importar(tarjetas(j601="Becario analista de datos", j602="Analista de datos"), 20)
         ids = {v["job_id"]: v["vacante_id"] for v in self.leer("vacantes")}
         observacion = {o["vacante_id"]: o["observacion_id"] for o in self.leer("observaciones")}
         # Excluida por su tarjeta («Tipo de puesto», 08), sin detalle
@@ -1706,51 +1715,106 @@ class ReanudacionDeBolsas(ConOccEnLaCopia):
              "condiciones": "Excluida", "condiciones_detalle": "Tipo de puesto: «Becario»",
              "fecha_evaluacion": "2026-11-20", "version_perfil": "1.0", "version_evaluacion": "1.5"}]})
         self.assertEqual(self.estado()[0]["bolsas"]["BOL-01"],
-                         {"con_detalle_o_evaluacion": ["601"], "pendientes": ["602"], "bloqueos_seguidos": 1})
-
-    def test_dos_busquedas_seguidas_bloqueadas_en_su_primer_detalle_activan_el_freno(self):
-        anuncios = tarjetas(j701=("Analista de datos", {"cuando": "Hoy", "detalle": "abuso"}),
-                            j702=("Analista de datos Jr.", {"cuando": "Ayer"}))
-        self.buscar_y_importar(anuncios, 20, codigo_esperado=1, pendientes=self.BLOQUEADA)
-        estado, ruta = self.estado()
-        self.assertEqual(estado["bolsas"]["BOL-01"]["bloqueos_seguidos"], 1)
-        self.buscar_y_importar(anuncios, 21, "--estado", str(ruta), codigo_esperado=1, pendientes=self.BLOQUEADA)
-        estado, ruta = self.estado()
-        self.assertEqual(estado["bolsas"]["BOL-01"],
-                         {"con_detalle_o_evaluacion": [], "pendientes": ["701", "702"], "bloqueos_seguidos": 2})
-
-        # Con el freno: no pide detalles, pero lee el listado y registra la búsqueda
-        occ, errores = self.buscar_y_importar(anuncios, 22, "--estado", str(ruta))
-        self.assertEqual(occ.detalles, [])
-        self.assertTrue(occ.listados)
-        self.assertIn("freno activo", next(linea for linea in errores.splitlines() if linea.startswith("[OK] BOL-01")))
-        busqueda = self.leer("busquedas")[-1]
-        self.assertIn("; detalle de la bolsa: 2 candidatas, 0 anteriores, 0 pedidos, 0 leídos (ninguno), freno activo",
-                      busqueda["cobertura_limitaciones"])
-        # Una búsqueda con el freno no pide detalles: no reinicia la cuenta
-        estado, ruta = self.estado()
-        self.assertEqual(estado["bolsas"]["BOL-01"]["bloqueos_seguidos"], 2)
-
-        # Con permiso del titular, --sin-freno pide los pendientes; leerlos reinicia la cuenta
-        del anuncios[0]["detalle"]
-        occ, _ = self.buscar_y_importar(anuncios, 23, "--estado", str(ruta), "--sin-freno")
-        self.assertEqual(occ.detalles, ["701", "702"])
-        self.assertEqual(self.estado()[0]["bolsas"]["BOL-01"],
-                         {"con_detalle_o_evaluacion": ["701", "702"], "pendientes": [], "bloqueos_seguidos": 0})
-
-    def test_un_bloqueo_despues_del_primer_detalle_reinicia_la_cuenta(self):
-        primera = tarjetas(j801=("Analista de datos", {"cuando": "Hoy", "detalle": "abuso"}))
-        self.buscar_y_importar(primera, 20, codigo_esperado=1, pendientes=self.BLOQUEADA)
-        segunda = tarjetas(j801=("Analista de datos", {"cuando": "Hoy"}),
-                           j802=("Analista de datos Jr.", {"cuando": "Ayer", "detalle": "abuso"}))
-        self.buscar_y_importar(segunda, 21, "--estado", str(self.estado()[1]), codigo_esperado=1,
-                               pendientes=self.BLOQUEADA)
-        self.assertEqual(self.estado()[0]["bolsas"]["BOL-01"],
-                         {"con_detalle_o_evaluacion": ["801"], "pendientes": ["802"], "bloqueos_seguidos": 0})
+                         {"con_detalle_o_evaluacion": ["601"], "pendientes": ["602"]})
 
     def test_sin_bolsas_en_06_el_estado_no_trae_ninguna(self):
         (self.dir / "06_EMPRESAS_OBJETIVO.md").write_text(modulo_06(["EMP-XA"]), encoding="utf-8")
         self.assertEqual(self.ok("estado-bolsas")["bolsas"], {})
+
+
+def ficha_de_bolsa(bid, configuracion):
+    """La ficha de una bolsa como la escribía el paso 7 de `/configurar` en una copia, con su primera línea y su
+    bloque de configuración con sangría de dos espacios."""
+    return (f"## {bid} — Bolsa ficticia\n\n**Ficha 1.0** — comprobada el 2026-11-22.\n\n### Configuración\n\n```json\n"
+            + json.dumps(configuracion, indent=2) + "\n```\n\n### Acceso\n\n- El adaptador «occ» del script.\n")
+
+
+class MigrarBolsas(ConBolsaEnLaCopia):
+    """migrar-bolsas: una copia que buscaba OCC con el script la conserva como bolsa por navegador (ADR 0017)."""
+
+    OCC = {"adaptador": "occ", "pais": "XA"}
+
+    def con_fichas(self, saltos="\n"):
+        """06 con BOL-01 en OCC por script y BOL-02 ya por navegador, con esos saltos de línea. Devuelve su texto."""
+        texto = modulo_06_con_fichas({}, {"BOL-01": ficha_de_bolsa("BOL-01", self.OCC),
+                                          "BOL-02": ficha_de_bolsa("BOL-02", {"adaptador": "navegador", "pais": "XA"})})
+        texto = texto.replace("\n", saltos)
+        (self.dir / "06_EMPRESAS_OBJETIVO.md").write_bytes(texto.encode("utf-8"))
+        return texto
+
+    def test_cambia_occ_por_navegador_sin_tocar_nada_mas_y_otra_vez_no_cambia_nada(self):
+        for caso, saltos in {"LF": "\n", "CRLF de Windows": "\r\n"}.items():
+            with self.subTest(caso):
+                antes = self.con_fichas(saltos)
+                self.assertEqual(self.ok("migrar-bolsas"), {"migradas": ["BOL-01"]})
+                despues = (self.dir / "06_EMPRESAS_OBJETIVO.md").read_bytes().decode("utf-8")
+                # Solo el adaptador de la ficha: el texto que nombra «occ» fuera del bloque no cambia
+                self.assertEqual(despues, antes.replace('"adaptador": "occ"', '"adaptador": "navegador"'))
+                self.assertIn("El adaptador «occ» del script", despues)
+                self.assertEqual(self.ok("migrar-bolsas"), {"migradas": []})
+                self.assertEqual((self.dir / "06_EMPRESAS_OBJETIVO.md").read_bytes().decode("utf-8"), despues)
+
+    def test_el_script_acepta_la_ficha_migrada(self):
+        self.con_fichas()
+        _, errores = self.buscar(tarjetas(j101="Analista de datos"), codigo_esperado=1)
+        self.assertIn("registros.py migrar-bolsas", errores)
+        self.ok("migrar-bolsas")
+        salida, errores = self.buscar(tarjetas(j101="Analista de datos"))
+        [r] = json.loads(salida.read_text(encoding="utf-8"))["bolsas"]
+        self.assertNotIn("error", r)
+        self.assertIn("[OK] BOL-01", errores)
+
+    def test_no_toca_una_ficha_que_no_se_puede_leer_ni_las_de_otro_adaptador(self):
+        casos = {"sin bloque": "## BOL-01 — Bolsa ficticia\n\n### Acceso\n\n- «adaptador»: «occ».\n",
+                 "JSON inválido": ficha_de_bolsa("BOL-01", self.OCC).replace('"pais"', "pais"),
+                 "otro adaptador": ficha_de_bolsa("BOL-01", {"adaptador": "otra", "pais": "XA"})}
+        for caso, texto in casos.items():
+            with self.subTest(caso):
+                (self.dir / "06_EMPRESAS_OBJETIVO.md").write_text(modulo_06_con_fichas({}, {"BOL-01": texto}),
+                                                                  encoding="utf-8")
+                antes = (self.dir / "06_EMPRESAS_OBJETIVO.md").read_bytes()
+                self.assertEqual(self.ok("migrar-bolsas"), {"migradas": []})
+                self.assertEqual((self.dir / "06_EMPRESAS_OBJETIVO.md").read_bytes(), antes)
+
+    def test_las_vacantes_de_occ_ya_registradas_conservan_su_estado(self):
+        """Una búsqueda de OCC por script registró 201 con detalle; 202 quedó pendiente y 203 se excluyó por su
+        tarjeta. Tras migrar, el estado es el mismo, y la primera búsqueda por navegador lee primero la 202."""
+        self.con_fichas()
+        entrada = {"busquedas": [{
+            "busqueda_id": "BUS-0001", "fecha_hora": "2026-11-23 10:00", "solicitud_alcance": "BOL-01",
+            "recursos_versiones": "07 v1.13", "fuentes_consultas_filtros": "herramientas/buscar.py v1.2",
+            "cobertura_limitaciones": "BOL-01: 3 únicos de 3, completa; detalle de la bolsa: 3 candidatas, "
+                                      "0 anteriores, 2 pedidos, 1 leídos («201»), bloqueo en el detalle, petición 2 "
+                                      "(scraping abuse, HTTP 403)",
+            "no_revisado_pendientes": "BOL-01: [FALLO] señal anti-bot", "comparacion_anterior": "Sin búsqueda comparable"}],
+            "vacantes": [], "observaciones": [], "evaluaciones": []}
+        for n, jid in enumerate(("201", "202", "203"), 1):
+            entrada["vacantes"].append({
+                "vacante_id": f"VAC-000{n}", "bolsa_id": "BOL-01", "job_id": jid, "titulo": "Analista de datos",
+                "url_oficial": f"https://www.occ.com.mx/empleo/oferta/{jid}", "ubicacion_literal": "Ciudad A1",
+                "modalidad_literal": "No publicado", "region_relacionada": "Dentro", "primera_deteccion": "2026-11-23",
+                "ultima_observacion_id": f"OBS-000{n}"})
+            entrada["observaciones"].append({
+                "observacion_id": f"OBS-000{n}", "vacante_id": f"VAC-000{n}", "busqueda_id": "BUS-0001",
+                "fecha_verificacion": "2026-11-23", "estado_vigencia": "Confirmada abierta",
+                "motivo": "En el listado oficial de la bolsa", "url_fuente": "https://www.occ.com.mx/empleos/",
+                "tipo_fuente": "Bolsa de empleo"})
+        entrada["evaluaciones"].append({
+            "evaluacion_id": "EVA-0001", "vacante_id": "VAC-0003", "observacion_id": "OBS-0003",
+            "condiciones": "Excluida", "condiciones_detalle": "Tipo de puesto: «Becario»",
+            "fecha_evaluacion": "2026-11-23", "version_perfil": "1.0", "version_evaluacion": "1.5"})
+        self.ok("agregar", entrada=entrada)
+        antes = self.ok("estado-bolsas")["bolsas"]
+        self.assertEqual(antes["BOL-01"], {"con_detalle_o_evaluacion": ["201", "203"], "pendientes": ["202"]})
+
+        self.ok("migrar-bolsas")
+        self.assertEqual(self.ok("estado-bolsas")["bolsas"], antes)
+        ruta = self.sesion / "estado.json"
+        ruta.write_text(json.dumps(self.ok("estado-bolsas"), ensure_ascii=False), encoding="utf-8")
+        salida, _ = self.buscar(tarjetas(j204=("Analista de datos", {"fecha": "2026-12-04"}), j201="Analista de datos",
+                                         j202="Analista de datos", j203="Analista de datos"), estado=ruta)
+        [r] = json.loads(salida.read_text(encoding="utf-8"))["bolsas"]
+        self.assertEqual((r["detalle"]["anteriores"], r["detalle"]["por_leer"]), (2, ["202", "204"]))
 
 
 class ImportarBolsaPorNavegador(CopiaFicticia):

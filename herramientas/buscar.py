@@ -2,19 +2,16 @@
 """JobFinderMX: listado y detalle de vacantes por empresa y por bolsa de empleo (canal Code, 07/BUS-ACCESO-CODE).
 
 Uso:
-    python3 -I herramientas/buscar.py [EMP-ID | BOL-ID ...] [--salida archivo.json] [--sin-remotas] [--copia CARPETA]
-                                      [--estado ESTADO.json [--sin-freno]]
-    python3 -I herramientas/buscar.py BOL-ID --explorar TERMINO [TERMINO ...] [--salida archivo.json] [--sin-remotas]
-                                      [--copia CARPETA]
+    python3 -I herramientas/buscar.py [EMP-ID ...] [--salida archivo.json] [--sin-remotas] [--copia CARPETA]
     python3 -I herramientas/buscar.py BOL-ID --extraccion ARCHIVO [--estado ESTADO.json] [--salida archivo.json]
                                       [--sin-remotas] [--copia CARPETA]
     python3 -I herramientas/buscar.py BOL-ID --extraccion ARCHIVO --explorar TERMINO [TERMINO ...]
                                       [--salida archivo.json] [--sin-remotas] [--copia CARPETA]
 
-Las empresas y las bolsas se nombran por su ID de 06; por defecto, todas las de sus catálogos (CAT-EMPRESAS y
-CAT-BOLSAS). La región, el alcance del remoto y la zona horaria salen del bloque de 04/PREF-UBICACION; la plataforma,
-el portal y la consulta de cada empresa, del bloque de «### Configuración» de su ficha en 06; el adaptador y el país
-de cada bolsa, del de la suya, y sus términos de búsqueda, del bloque de 05/HAB-TERMINOS.
+Las empresas y las bolsas se nombran por su ID de 06; por defecto, todas las empresas de CAT-EMPRESAS. La región, el
+alcance del remoto y la zona horaria salen del bloque de 04/PREF-UBICACION; la plataforma, el portal y la consulta de
+cada empresa, del bloque de «### Configuración» de su ficha en 06; el país de cada bolsa, del de la suya, y sus
+términos de búsqueda, del bloque de 05/HAB-TERMINOS.
 
 Si el bloque de 04 falta o no cumple sus reglas, los dos catálogos están vacíos, un ID no está en ellos o
 --sin-remotas dejaría vacía la búsqueda de un titular que solo acepta remoto, termina con código 2 sin
@@ -23,36 +20,29 @@ y las demás siguen; también una bolsa con el bloque de 05 sin llenar. Entonces
 
 Cada adaptador de empresa lista las vacantes de los países de la región, o las de la consulta de la ficha, y las
 remotas con el filtro de su plataforma según el alcance del remoto; lee el detalle de cada una con comprobación de
-ID. Cada adaptador de bolsa lista cada término de búsqueda en cada lugar de la región de su país y, si el alcance
-del remoto lo incluye, en todo el país con su filtro remoto; clasifica cada vacante por su título como «encaja»,
-«dudosa» (con su línea «revisar título») o «ruido», que no se entrega, y reporta el rendimiento de cada término
-(05/HAB-TERMINOS, «Filtro por título»). Después pide el detalle solo de las candidatas, primero las que encajan,
-hasta la primera señal anti-bot: ahí detiene la bolsa sin reintentar, la entrega con lo listado y lo leído
-como [FALLO] y sigue con las demás (07/BUS-BOLSAS, ADR 0010). Con --estado, el JSON que da `registros.py
-estado-bolsas`, no pide el detalle de las vacantes que ya lo tienen o tienen evaluación, que se entregan como
-«anterior»; si una bolsa se bloqueó en su primera petición de detalle en dos búsquedas seguidas, el freno: no le pide
-ningún detalle, lee su listado igual y lo dice en su línea, salvo con --sin-freno, que solo se usa con permiso del
-titular. Un estado que no se puede leer, mal formado o de otra copia termina con código 2. Con --explorar, la
-exploración de términos: lista en una sola bolsa los términos dados en lugar de los de 05, con los mismos lugares, sin
-pedir ningún detalle, y solo reporta su rendimiento; su salida lleva el marcador «exploracion», que `registros.py
-importar` rechaza. Sin un solo ID BOL-, con --estado o con un término vacío, termina con código 2.
+ID. Solo usa rutas que permite el robots.txt del sitio, sin cookies ni credenciales.
 
-Una bolsa por navegador («adaptador»: «navegador») no se lee de la red: el agente la recorre con su navegador y
-escribe lo que leyó en un archivo de extracción, que se pasa con --extraccion junto con un solo ID BOL- (ADR 0017).
-El script lo lee en lugar de la red, con las mismas consultas, la misma clasificación por título, el mismo
-rendimiento y el mismo reparto por región que una bolsa por script; un listado que falta o que se cortó deja la
-cobertura incompleta. Las candidatas con detalle en el archivo salen leídas; las que el estado da con detalle o
-evaluación, como «anterior», y el detalle de la bolsa dice en por_leer cuáles abre ahora el agente: las pendientes del
-estado, las que encajan y las dudosas, de la más nueva a la más vieja, hasta 10 (o los «detalles» de la ficha) menos
-los ya leídos. Un corte en el listado o en el detalle se entrega con lo leído y la cobertura incompleta; tras un
-captcha, un bloqueo o un corte en el detalle, no queda nada por leer. Un archivo que no se puede leer, mal formado, de
-otra versión, de otra bolsa o de otra copia termina con código 2. Con --explorar, el archivo trae los listados de
-los términos explorados y la salida es la de una exploración, sin por_leer; un archivo con un término que no es de
-los explorados también termina con código 2. Nombrada sin --extraccion, la bolsa sale como [FALLO]; sin IDs, se
-salta y una línea al final la nombra, porque se pide aparte con `/bolsas`. Solo se usan rutas que permite el
-robots.txt del sitio, sin cookies ni credenciales. El JSON va a --salida o a stdout, con las empresas en «empresas» y
-las bolsas en «bolsas»; el resumen y las líneas «revisar», a stderr. El script no evalúa ni escribe en los registros:
-entrega los datos para los pasos 4-9 de 07/BUS-PASOS. Solo biblioteca estándar.
+Una bolsa de empleo no se lee de la red: el agente la recorre con su navegador y escribe lo que leyó en un archivo de
+extracción, que se pasa con --extraccion junto con un solo ID BOL- (ADR 0017). El script trae una consulta por cada
+término de búsqueda en cada lugar de la región en el país de la bolsa y, si el alcance del remoto lo incluye, en
+todo el país con su filtro remoto; clasifica cada vacante por su título como «encaja», «dudosa» (con su línea
+«revisar título») o «ruido», que no se entrega, y reporta el rendimiento de cada término (05/HAB-TERMINOS, «Filtro
+por título»). Un listado que falta o que se cortó deja la cobertura incompleta. Las candidatas con detalle en el
+archivo salen leídas; con --estado, el JSON que da `registros.py estado-bolsas`, las que ya tienen detalle o
+evaluación salen como «anterior», y el detalle de la bolsa dice en por_leer cuáles abre ahora el agente: las
+pendientes del estado, las que encajan y las dudosas, de la más nueva a la más vieja, hasta 10 (o los «detalles» de
+la ficha) menos los ya leídos. Un corte en el listado o en el detalle se entrega con lo leído y la cobertura
+incompleta; tras un captcha, un bloqueo o un corte en el detalle, no queda nada por leer. Un archivo o un estado que
+no se puede leer, mal formado, de otra versión o de otra copia, o un archivo de otra bolsa, termina con código 2.
+Con --explorar, la exploración de términos: el archivo trae los listados de los términos dados en lugar de los de
+05, con los mismos lugares, y la salida solo reporta su rendimiento, sin por_leer, con el marcador «exploracion»,
+que `registros.py importar` rechaza; un archivo con un término que no es de los explorados, sin un solo ID BOL-,
+con --estado o con un término vacío, termina con código 2. Nombrada sin --extraccion, la bolsa sale como [FALLO];
+sin IDs, se salta y una línea al final la nombra, porque se pide aparte con `/bolsas`.
+
+El JSON va a --salida o a stdout, con las empresas en «empresas» y las bolsas en «bolsas»; el resumen y las líneas
+«revisar», a stderr. El script no evalúa ni escribe en los registros: entrega los datos para los pasos 4-9 de
+07/BUS-PASOS. Solo biblioteca estándar.
 """
 import argparse
 import collections
@@ -70,7 +60,7 @@ import urllib.parse
 import urllib.request
 from zoneinfo import ZoneInfo
 
-VERSION = "1.5"
+VERSION = "1.6"
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36"
 
 
@@ -117,27 +107,6 @@ class IpBloqueada(Fallo):
         super().__init__(f"{host} bloquea las IP de Code en la nube (HTTP 429, {motivo}); "
                          "busca esta empresa en Code local", 429)
         self.host = host
-
-
-class SenalAntiBot(Fallo):
-    """El sitio respondió con una señal anti-bot: HTTP 403 con el cuerpo «scraping abuse», o el reto «Just a
-    moment…» de Cloudflare (challenge-platform), con un error HTTP o servido con 200 sin el marcador que se esperaba.
-    No se reintenta ni se le pide nada más al sitio en esa ejecución: retroceder ante la señal no es evadirla
-    (ADR 0010). tipo: cuál fue y con qué estado HTTP; url: la petición que la recibió."""
-
-    def __init__(self, url, senal, codigo):
-        self.host, self.url, self.tipo = urllib.parse.urlsplit(url).hostname, url, f"{senal}, HTTP {codigo}"
-        super().__init__(f"{self.host} respondió con una señal anti-bot ({self.tipo}) en {url}; no se reintenta "
-                         "(ADR 0010)", codigo)
-
-
-def senal_antibot(cuerpo):
-    """La señal anti-bot que trae el cuerpo de una respuesta, o None (SenalAntiBot)."""
-    if "scraping abuse" in cuerpo:
-        return "scraping abuse"
-    if "challenge-platform" in cuerpo or "Just a moment" in cuerpo:
-        return "reto de Cloudflare"
-    return None
 
 
 def error(mensaje):
@@ -316,12 +285,10 @@ def leer_ficha(eid, ficha):
 
 # --- Acceso a los portales ---------------------------------------------------
 
-def pedir(url, cuerpo=None, intentos=3, como_json=True, extra=None, antibot=False):
+def pedir(url, cuerpo=None, intentos=3, como_json=True, extra=None):
     """GET (o POST con cuerpo JSON) que devuelve JSON, o texto si como_json=False.
     extra: cabeceras adicionales que pida un adaptador. Sin cookies ni credenciales: urlopen no guarda las que da el
-    sitio. Reintenta errores transitorios, también HTTP 429, salvo el bloqueo de las IP de la nube. antibot: el sitio
-    es una bolsa de empleo (07/BUS-BOLSAS): todo 403 o 429, y un 503 con el reto en el cuerpo, son la señal
-    anti-bot (SenalAntiBot), sin reintento."""
+    sitio. Reintenta errores transitorios, también HTTP 429, salvo el bloqueo de las IP de la nube."""
     datos = json.dumps(cuerpo).encode() if cuerpo is not None else None
     # Algunas plataformas responden JSON en lugar de la página solo si se pide application/json
     cabeceras = {"User-Agent": UA, "Accept": "application/json" if como_json else "text/html,application/xhtml+xml"}
@@ -341,11 +308,6 @@ def pedir(url, cuerpo=None, intentos=3, como_json=True, extra=None, antibot=Fals
                 inicio = e.read(100_000)
             except (OSError, http.client.HTTPException):
                 inicio = b""
-            if antibot:
-                # Ante la duda se retrocede: un 403 o un 429 de una bolsa la detiene aunque no traiga la señal
-                senal = senal_antibot(inicio.decode("utf-8", "replace"))
-                if e.code in (403, 429) or (e.code == 503 and senal):
-                    raise SenalAntiBot(url, senal or "sin señal reconocible en el cuerpo", e.code) from e
             if e.code == 429 and os.environ.get("CLAUDE_CODE_REMOTE") == "true":
                 # Workable responde así a las IP de la nube: con su propia página de error y un Retry-After de horas
                 # si se le pide como navegador, o con el «error code: 1015» de Cloudflare si no
@@ -402,14 +364,13 @@ def robots_permite(reglas, url):
     return permite
 
 
-def comprobar_robots(sitio, urls, antibot=False):
+def comprobar_robots(sitio, urls):
     """Falla si el robots.txt del sitio prohíbe alguna de las URL que usa el adaptador (07/BUS-CANALES). Las URL
     llevan una consulta (?…) si el adaptador la usa, porque hay sitios que prohíben las rutas con consulta."""
     url = f"{sitio}/robots.txt"
     try:
-        # Solo una bolsa pasa antibot: los portales falsos de las pruebas de empresas reemplazan pedir() sin él
-        reglas = pedir(url, como_json=False, antibot=True) if antibot else pedir(url, como_json=False)
-    except (HostBloqueado, IpBloqueada, SenalAntiBot):
+        reglas = pedir(url, como_json=False)
+    except (HostBloqueado, IpBloqueada):
         raise
     except Fallo as e:
         if e.codigo in (404, 410):
@@ -1777,7 +1738,7 @@ def oraclerecruitingcloud(eid, conf, pref, remotas):
 
 # --- Bolsas de empleo ------------------------------------------------------------
 # Una bolsa se busca por término de búsqueda (05/HAB-TERMINOS) y lugar (04/PREF-UBICACION), no por empresa. Su
-# ficha en 06 (CAT-BOLSAS) solo dice su adaptador y su país.
+# ficha en 06 (CAT-BOLSAS) dice su adaptador, su país y, si difieren de los de la plantilla, su pausa y sus topes.
 
 def leer_terminos(ruta):
     """{ROL-ID: {"terminos": [...], "titulos": [...]}} del bloque de 05/HAB-TERMINOS. Si falta o está sin llenar,
@@ -1805,15 +1766,24 @@ def leer_ficha_bolsa(bid, ficha):
     conf = configuracion(bid, ficha, "CAT-BOLSAS")
     if not isinstance(conf.get("adaptador"), str):
         raise Fallo("el bloque de «### Configuración» debe ser un objeto con adaptador y pais (06/CAT-BOLSAS)")
+    adaptador = conf["adaptador"].strip().lower()
+    if adaptador == "occ":
+        # Una ficha de una copia anterior a la v3.3, que buscaba OCC con el script
+        raise Fallo("su ficha dice «adaptador»: «occ», y el script ya no lee bolsas de la red (ADR 0017). Pásala a "
+                    "bolsa por navegador con `.venv/bin/python -I herramientas/registros.py migrar-bolsas` y búscala "
+                    "con `/bolsas`")
+    if adaptador != "navegador":
+        raise Fallo(f"el adaptador {conf['adaptador']!r} no existe: toda bolsa se busca con el navegador del agente, "
+                    "con «adaptador»: «navegador» (06/CAT-BOLSAS)")
     if not (isinstance(conf.get("pais"), str) and re.fullmatch(r"[A-Z]{2}", conf["pais"])):
         raise Fallo(f"el pais de su ficha debe ser un código ISO de dos letras mayúsculas (06/CAT-BOLSAS); dice "
                     f"{conf.get('pais')!r}")
-    # Una bolsa por navegador solo lleva la pausa y los topes si difieren de los de la plantilla (06/CAT-BOLSAS)
+    # La pausa y los topes solo van si difieren de los de la plantilla (06/CAT-BOLSAS)
     for campo, prueba, que_es in (("pausa", lambda x: type(x) in (int, float) and x > 0, "un número de segundos mayor "
                                    "que 0"),
                                   ("paginas", lambda x: type(x) is int and x >= 1, "un entero desde 1"),
                                   ("detalles", lambda x: type(x) is int and x >= 1, "un entero desde 1")):
-        if conf["adaptador"].strip().lower() == "navegador" and campo in conf and not prueba(conf[campo]):
+        if campo in conf and not prueba(conf[campo]):
             raise Fallo(f"{campo} de su ficha debe ser {que_es}, o no ir para usar el de la plantilla (06/CAT-BOLSAS); "
                         f"dice {conf[campo]!r}")
     return conf
@@ -1848,14 +1818,12 @@ def resultado_bolsa(bid, acceso, terminos):
 
 # El estado de las bolsas que da `registros.py estado-bolsas` (11/REG-LOCAL) y lee --estado; su formato y versión son
 # los de FORMATO_DEL_ESTADO de registros.py: si cambian, cambian en los dos
-FORMATO_DEL_ESTADO = ("estado-bolsas", 1)
-# Búsquedas seguidas bloqueadas en su primera petición de detalle con las que ya no se piden detalles (ADR 0010)
-FRENO = 2
+FORMATO_DEL_ESTADO = ("estado-bolsas", 2)
 
 
 def leer_estado(ruta, raiz):
-    """{BOL-ID: {"con_detalle": set de job IDs, "pendientes": set de job IDs, "bloqueos": n}} del JSON de estado, que
-    debe ser de esta copia. Si no se puede leer, no tiene su forma o es de otra copia, termina con código 2 sin buscar
+    """{BOL-ID: {"con_detalle": set de job IDs, "pendientes": set de job IDs}} del JSON de estado, que debe ser de esta
+    copia. Si no se puede leer, no tiene su forma o es de otra copia, termina con código 2 sin buscar
     nada."""
     como_se_genera = ("genéralo de nuevo con `.venv/bin/python -I herramientas/registros.py estado-bolsas` "
                       "(07/BUS-PASOS)")
@@ -1877,41 +1845,11 @@ def leer_estado(ruta, raiz):
     leido = {}
     for bid, b in estado["bolsas"].items():
         if not (isinstance(b, dict) and all(isinstance(b.get(k), list) and all(isinstance(j, str) for j in b[k])
-                                            for k in ("con_detalle_o_evaluacion", "pendientes"))
-                and type(b.get("bloqueos_seguidos")) is int and b["bloqueos_seguidos"] >= 0):
+                                            for k in ("con_detalle_o_evaluacion", "pendientes"))):
             error(f"--estado: {ruta}, {bid}: debe tener con_detalle_o_evaluacion y pendientes, listas de job IDs como "
-                  f"texto, y bloqueos_seguidos, un entero desde 0; {como_se_genera}.")
-        leido[bid] = {"con_detalle": set(b["con_detalle_o_evaluacion"]), "pendientes": set(b["pendientes"]),
-                      "bloqueos": b["bloqueos_seguidos"]}
+                  f"texto; {como_se_genera}.")
+        leido[bid] = {"con_detalle": set(b["con_detalle_o_evaluacion"]), "pendientes": set(b["pendientes"])}
     return leido
-
-
-def marcar_anteriores(r, orden, previo):
-    """Las candidatas de orden que siguen sin detalle: las que el estado (previo) marca con detalle o evaluación se
-    entregan como «anterior», y las cuentas van al detalle de la bolsa."""
-    pendientes = []
-    for v in orden:
-        if v["job_id"] in previo["con_detalle"]:
-            v.update(estado_detalle="anterior", motivo="En el listado oficial de la bolsa (07/BUS-VIGENCIA); detalle "
-                                                       "leído o evaluada en una búsqueda anterior (--estado)")
-        else:
-            pendientes.append(v)
-    r["detalle"]["candidatas"], r["detalle"]["anteriores"] = len(pendientes), len(orden) - len(pendientes)
-    return pendientes
-
-
-def por_pedir(r, bid, orden, previo):
-    """Las candidatas de orden cuyo detalle se pide en esta ejecución: las que siguen sin él (marcar_anteriores).
-    Ninguna si el freno está activo, salvo con --sin-freno (previo["sin_freno"]), y entonces lo anota en el detalle de
-    la bolsa (07/BUS-BOLSAS, ADR 0010)."""
-    d = r["detalle"]
-    pendientes = marcar_anteriores(r, orden, previo)
-    if previo["bloqueos"] >= FRENO and not previo["sin_freno"]:
-        d["freno"] = (f"{bid} se bloqueó en su primera petición de detalle en {previo['bloqueos']} búsquedas seguidas; "
-                      "no se le pide ningún detalle, para no exponer la IP del titular. Para volver a intentarlo, con "
-                      "permiso del titular: --sin-freno (07/BUS-BOLSAS)")
-        return []
-    return pendientes
 
 
 def terminos_de_bolsa(familias):
@@ -1989,10 +1927,10 @@ def donde(pais, lugar, remoto):
 
 
 class RecorridoDeBolsa:
-    """Lo que un adaptador de bolsa suma de sus listados, venga de la red o de un archivo de extracción: cada listado
-    al resultado, la clase de cada vacante por su título y su reparto por la región o el alcance del remoto. clases:
-    la clase de cada vacante ya vista, por su ID; candidatas: las que encajan o son dudosas y se entregan;
-    ids_por_termino, para el rendimiento; revisadas: los listados remotos, para remotas_revision."""
+    """Lo que una bolsa suma de los listados de su archivo de extracción: cada listado al resultado, la clase de cada
+    vacante por su título y su reparto por la región o el alcance del remoto. clases: la clase de cada vacante ya
+    vista, por su ID; candidatas: las que encajan o son dudosas y se entregan; ids_por_termino, para el rendimiento;
+    revisadas: los listados remotos, para remotas_revision."""
 
     def __init__(self, r, pref, familias, terminos):
         self.r, self.pref, self.familias, self.terminos = r, pref, familias, terminos
@@ -2242,22 +2180,30 @@ def nav_detalle(r, candidatas, previo, detalles, tope, corte):
         else:
             r["revisar"].append(f"la extracción trae el detalle de {jid}, que no es una candidata de esta búsqueda: "
                                 "no se usa")
-    leidas = [v for v in candidatas if v["estado_detalle"] == "leido"]
-    sin_detalle = marcar_anteriores(r, [v for v in candidatas if v["estado_detalle"] != "leido"], previo)
+    leidas, sin_detalle, anteriores = [], [], 0
+    for v in candidatas:
+        if v["estado_detalle"] == "leido":
+            leidas.append(v)
+        elif v["job_id"] in previo["con_detalle"]:
+            v.update(estado_detalle="anterior", motivo="En el listado oficial de la bolsa (07/BUS-VIGENCIA); detalle "
+                                                       "leído o evaluada en una búsqueda anterior (--estado)")
+            anteriores += 1
+        else:
+            sin_detalle.append(v)
     por_leer = sorted(sin_detalle, key=lambda v: v["fecha_publicacion"] or "", reverse=True)
     por_leer.sort(key=lambda v: (v["job_id"] not in previo["pendientes"], v["clasificacion_titulo"] != "encaja"))
     if corte and (corte["tipo"] != "tope" or corte["en"] == "detalle"):
         por_leer = []
-    r["detalle"] = {"candidatas": len(leidas) + len(sin_detalle), "anteriores": r["detalle"]["anteriores"],
+    r["detalle"] = {"candidatas": len(leidas) + len(sin_detalle), "anteriores": anteriores,
                     "leidos": [v["job_id"] for v in leidas],
                     "por_leer": [v["job_id"] for v in por_leer[:max(0, tope - len(detalles))]], "corte": corte}
 
 
 def navegador(bid, conf, pref, familias, remotas, previo):
-    """Adaptador de una bolsa por navegador (06/CAT-BOLSAS): las mismas consultas que una bolsa por script, leídas del
-    archivo de extracción (previo["extraccion"]) en el orden de la búsqueda, sin ninguna petición de red. Una consulta
-    que el archivo no trae, o un corte en el listado o en el detalle, deja la cobertura incompleta. Fuera de una
-    exploración, el detalle de la bolsa dice qué detalles abrir (nav_detalle)."""
+    """Adaptador de una bolsa por navegador (06/CAT-BOLSAS): las consultas de plan_de_bolsa(), leídas del archivo de
+    extracción (previo["extraccion"]) en el orden de la búsqueda, sin ninguna petición de red. Una consulta que el
+    archivo no trae, o un corte en el listado o en el detalle, deja la cobertura incompleta. Fuera de una exploración,
+    el detalle de la bolsa dice qué detalles abrir (nav_detalle)."""
     extraccion = previo["extraccion"]
     if extraccion is None:
         raise Fallo("es una bolsa por navegador: el script no la lee de la red. Se busca con `/bolsas`, que la recorre "
@@ -2267,8 +2213,8 @@ def navegador(bid, conf, pref, familias, remotas, previo):
     por_consulta = listados_de_la_extraccion(extraccion, pais, terminos, consultas)
     r = resultado_bolsa(bid, "Listado leído con el navegador del agente (--extraccion), por término de búsqueda y lugar"
                         + (", en exploración de términos" if explorar else ""), list(terminos.values()))
-    # marcar_anteriores() cuenta las candidatas y las anteriores en el detalle; nav_detalle() le da su forma
-    r["detalle"] = None if explorar else {"candidatas": 0, "anteriores": 0}
+    # Una exploración no lee detalles; en una búsqueda, nav_detalle() lo llena
+    r["detalle"] = None
     recorrido = RecorridoDeBolsa(r, pref, familias, terminos)
     incompleta = False
     for termino, lugar, remoto in consultas:
@@ -2298,314 +2244,6 @@ def navegador(bid, conf, pref, familias, remotas, previo):
     return r
 
 
-# --- OCC Mundial ------------------------------------------------------------------
-# Listado: GET https://www.occ.com.mx/empleos/de-<término>/[en-<lugar>/][tipo-home-office-remoto/]?page=<n>&sort=2,
-# en HTML. Detalle: GET https://www.occ.com.mx/empleo/oferta/<id>, con el JobPosting en JSON-LD, solo de las
-# candidatas y hasta la primera señal anti-bot. Sin login ni cookies; con pausas entre peticiones (ADR 0010).
-
-OCC_SITIO = "https://www.occ.com.mx"
-OCC_REMOTO = "tipo-home-office-remoto"
-OCC_PAGINAS = 100  # tope de páginas de un listado; si se alcanza, la paginación cambió
-OCC_PAUSA = 2  # segundos entre peticiones a OCC, como en la investigación del sitio
-
-
-def occ_url(termino, lugar, remoto, pagina=1):
-    """URL de una página del listado, de la más nueva a la más vieja (sort=2). lugar None: todo el país."""
-    ruta = f"/empleos/de-{termino}/" + (f"en-{lugar}/" if lugar else "") + (f"{OCC_REMOTO}/" if remoto else "")
-    return f"{OCC_SITIO}{ruta}?" + (f"page={pagina}&" if pagina > 1 else "") + "sort=2"
-
-
-def occ_tarjetas(h):
-    """Las tarjetas de una página del listado: id (data-id), título, empresa, sueldo y ubicación literales, y la
-    fecha relativa (cuando), como «Hace 2 días»."""
-    tarjetas = []
-    for t in re.split(r'<li class="vacancy-card', h)[1:]:
-        jid = re.search(r"""data-id=['"](\d+)['"]""", t)
-        titulo = re.search(r"vacancy-card__title[^>]*>(.*?)</h2>", t, re.S)
-        if not (jid and titulo):
-            raise Fallo("el listado de OCC cambió de forma (una tarjeta sin data-id o sin título)")
-
-        def parrafo(clase):
-            m = re.search(rf'{clase}"[^>]*>(.*?)</p>', t, re.S)
-            return (texto(m.group(1)) or None) if m else None
-
-        lugar = re.search(r'vacancy-card__location"[^>]*>(.*?)</p>', t, re.S)
-        partes = [texto(x) for x in re.findall(r"<span[^>]*>(.*?)</span>", lugar.group(1), re.S)] if lugar else []
-        tarjetas.append({"id": jid.group(1), "titulo": texto(titulo.group(1)),
-                         "empresa": parrafo("vacancy-card__company-text"), "sueldo": parrafo("vacancy-card__salary"),
-                         "ubicacion": partes[0] if partes else None, "cuando": partes[-1] if len(partes) > 1 else None})
-    return tarjetas
-
-
-def occ_pedir(url, peticiones, tipo):
-    """pedir() de una página de OCC, con una pausa antes, para no cargar el sitio: la primera petición a OCC siempre
-    es su robots.txt. peticiones: la cuenta de las de cada tipo («listado» o «detalle») en esta ejecución."""
-    time.sleep(OCC_PAUSA)
-    peticiones[tipo] += 1
-    return pedir(url, como_json=False, antibot=True)
-
-
-def occ_si_es_reto(url, h):
-    """Una página de OCC servida con 200 sin el marcador que se esperaba: si es un reto, la señal anti-bot."""
-    senal = senal_antibot(h)
-    if senal:
-        raise SenalAntiBot(url, senal, 200)
-
-
-def occ_listar(termino, lugar, remoto, peticiones):
-    """(tarjetas sin repetir ni fijas, total publicado) de un listado. Las fijas son las tarjetas que se repiten al
-    inicio de cada página y no cuentan en el total; con una sola página no se distinguen y no se descarta ninguna.
-    Termina en la primera página sin tarjetas nuevas o, desde la segunda, al reunir el total: en la primera, las fijas
-    pueden completarlo. Una primera página sin data-total-offers no es un listado vacío: es la señal anti-bot si es
-    un reto servido con 200 y, si no, un fallo. Si la señal llega después de la primera página, la excepción lleva en
-    «parcial» lo ya leído, (tarjetas, total), para entregarlo (ADR 0010)."""
-    paginas, total = [], None
-    for p in range(1, OCC_PAGINAS + 1):
-        url = occ_url(termino, lugar, remoto, p)
-        try:
-            h = occ_pedir(url, peticiones, "listado")
-        except SenalAntiBot as e:
-            if paginas:
-                e.parcial = (occ_sin_fijas(paginas), total)
-            raise
-        if total is None:
-            m = re.search(r'data-total-offers="(\d+)"', h)
-            if not m:
-                occ_si_es_reto(url, h)
-                raise Fallo(f"{url} no trae data-total-offers en su primera página: no es un listado vacío, puede "
-                            "ser un cambio del sitio")
-            total = int(m.group(1))
-        tarjetas = occ_tarjetas(h)
-        antes = len(occ_sin_fijas(paginas))
-        paginas.append(tarjetas)
-        unicas = occ_sin_fijas(paginas)
-        if not tarjetas or len(unicas) == antes or (p > 1 and len(unicas) == total):
-            return unicas, total
-    raise Fallo("el listado de OCC no termina: la paginación del sitio pudo haber cambiado")
-
-
-def occ_sin_fijas(paginas):
-    """Las tarjetas de las páginas, sin repetir y sin las fijas: el prefijo de IDs que comparten todas las páginas
-    con tarjetas, si son varias."""
-    llenas = [[t["id"] for t in p] for p in paginas if p]
-    fijas = 0
-    if len(llenas) > 1:
-        while all(len(p) > fijas and p[fijas] == llenas[0][fijas] for p in llenas):
-            fijas += 1
-    unicas = {}
-    for p in paginas:
-        for t in p[fijas:]:
-            unicas.setdefault(t["id"], t)
-    return list(unicas.values())
-
-
-def occ_vacante(pref, bid, pais, t, remoto, url):
-    """Vacante desde su tarjeta. La fecha de la tarjeta es relativa («Hace 2 días») y no llena fecha_publicacion; la
-    modalidad es la del filtro con que se listó."""
-    v = vacante(pref, None, t["id"], t["titulo"], f"{OCC_SITIO}/empleo/oferta/{t['id']}", [t["ubicacion"]],
-                f"Remoto (filtro {OCC_REMOTO} de OCC)" if remoto else None, None, "Confirmada abierta",
-                "En el listado oficial de la bolsa (07/BUS-VIGENCIA); detalle sin leer", url, None, None, {pais})
-    del v["empresa_id"]
-    return {"bolsa_id": bid, **v, "empresa_literal": t["empresa"], "sueldo_literal": t["sueldo"],
-            "estado_detalle": "pendiente"}
-
-
-def occ_dias(cuando):
-    """Los días aproximados de una fecha relativa de tarjeta («Hoy», «Ayer», «Hace 5 horas», «Hace 2 semanas»,
-    «Hace 1 mes»), solo para ordenar las candidatas; una que no se entiende va al final."""
-    s = normalizar(cuando or "")
-    if s in ("hoy", "recien publicada") or re.search(r"\b(minuto|hora)s?\b", s):
-        return 0
-    if s == "ayer":
-        return 1
-    m = re.search(r"(\d+)\s*(dia|semana|mes|meses|ano)s?\b", s)
-    if not m:
-        return float("inf")
-    return int(m.group(1)) * {"dia": 1, "semana": 7, "mes": 30, "meses": 30, "ano": 365}[m.group(2)]
-
-
-def occ_clave(d, k):
-    """Una clave del JobPosting de OCC, que las escribe con mayúscula inicial, o la de schema.org en minúscula."""
-    return d.get(k, d.get(k[0].lower() + k[1:])) if isinstance(d, dict) else None
-
-
-def occ_jobposting(h):
-    """El JobPosting del detalle, o None. Se lee con raw_decode desde la primera «{», porque el bloque del sitio
-    termina en «};»."""
-    for bloque in re.findall(r"<script[^>]*ld\+json[^>]*>(.*?)</script>", h, re.S):
-        if "JobPosting" in bloque and "{" in bloque:
-            try:
-                jp = json.JSONDecoder().raw_decode(bloque[bloque.index("{"):])[0]
-            except ValueError:
-                continue
-            if isinstance(jp, dict) and occ_clave(jp, "@type") == "JobPosting":
-                return jp
-    return None
-
-
-def occ_sueldo(base):
-    """El sueldo del detalle como texto: «No publicado» si BaseSalary es 0/0; «20,000 - 25,000 <moneda> (<unidad>)»
-    si trae mínimo y máximo; y, con otra forma, su JSON tal cual, para no perderlo."""
-    if base in (None, "", {}):
-        return None
-    if isinstance(base, str):
-        return "No publicado" if re.fullmatch(r"[\s0/.,$-]*", base) else base
-    valor = occ_clave(base, "Value")
-    montos = [occ_clave(valor, "MinValue"), occ_clave(valor, "MaxValue")] if isinstance(valor, dict) else [valor]
-    if all(isinstance(x, (int, float)) for x in montos):
-        if not any(montos):
-            return "No publicado"
-        unidad = occ_clave(valor, "UnitText") if isinstance(valor, dict) else None
-        moneda = occ_clave(base, "Currency")
-        return (" - ".join(f"{x:,.0f}" for x in dict.fromkeys(montos)) + (f" {moneda}" if moneda else "")
-                + (f" ({unidad})" if unidad else ""))
-    return json.dumps(base, ensure_ascii=False)
-
-
-def occ_leer_detalle(v, h, url):
-    """Aplica a la vacante su detalle: título, descripción, DatePosted en fecha_publicacion, empresa, ubicación
-    estructurada, sueldo y tipo de empleo; la canonical es la url_oficial. ValidThrough es DatePosted + 60 días, un
-    plazo fijo, y no se usa como vigencia: la vigencia sigue siendo la del listado (07/BUS-VIGENCIA). Una página sin
-    JobPosting es la señal anti-bot si es un reto; si no, la vacante queda con su detalle pendiente y una nota
-    «revisar». Un JobPosting de otro ID deja la vacante «No verificable». Devuelve si se leyó."""
-    jp = occ_jobposting(h)
-    if jp is None:
-        occ_si_es_reto(url, h)
-        v.setdefault("revisar", []).append(f"el detalle ({url}) no trae el JobPosting: ¿vacante cerrada o cambio "
-                                           "del sitio? Confirmarlo en el anuncio")
-        return False
-    jid = occ_clave(occ_clave(jp, "identifier"), "Value")
-    if jid is not None and str(jid) != v["job_id"]:
-        v.update(estado_vigencia="No verificable", estado_detalle="no verificable",
-                 motivo=f"Detalle de la bolsa: devolvió otro ID ({jid}) en {url}")
-        return False
-    lugar = occ_clave(occ_clave(jp, "JobLocation"), "Address")
-    canonical = next((a["href"] for a in map(atributos, re.findall(r"<link[^>]*>", h))
-                      if a.get("rel") == "canonical" and a.get("href")), None)
-    publicada = occ_clave(jp, "DatePosted")
-    v.update({
-        "titulo": texto(occ_clave(jp, "Title")) or v["titulo"],
-        "descripcion": texto(occ_clave(jp, "Description")) or None,
-        "fecha_publicacion": publicada[:10] if isinstance(publicada, str)
-        and re.match(r"\d{4}-\d{2}-\d{2}", publicada) else None,
-        "empresa_literal": texto(occ_clave(occ_clave(jp, "HiringOrganization"), "Name")) or v["empresa_literal"],
-        "ubicacion_detalle": {"localidad": occ_clave(lugar, "AddressLocality") or None,
-                              "division": occ_clave(lugar, "AddressRegion") or None,
-                              "pais": occ_clave(lugar, "AddressCountry") or None} if isinstance(lugar, dict) else None,
-        "sueldo_detalle": occ_sueldo(occ_clave(jp, "BaseSalary")),
-        "tipo_empleo": occ_clave(jp, "EmploymentType") or None,
-        "url_oficial": canonical or v["url_oficial"],
-        "motivo": "En el listado oficial de la bolsa (07/BUS-VIGENCIA); detalle leído",
-        "estado_detalle": "leido"})
-    return True
-
-
-def occ_detalles(r, candidatas, peticiones):
-    """Pide el detalle de las candidatas, en su orden, hasta la primera señal anti-bot, que se deja subir. Un 404 deja
-    la vacante «No verificable» y sigue; también otro fallo de una sola vacante, que la deja pendiente."""
-    d = r["detalle"]
-    for v in candidatas:
-        url = f"{OCC_SITIO}/empleo/oferta/{v['job_id']}"
-        d["pedidos"] += 1
-        try:
-            h = occ_pedir(url, peticiones, "detalle")
-        except SenalAntiBot:
-            raise
-        except Fallo as e:
-            if e.codigo == 404:
-                v.update(estado_vigencia="No verificable", estado_detalle="no verificable",
-                         motivo=f"Detalle de la bolsa: error 404 en {url}, aunque el listado la traía")
-            else:
-                v.setdefault("revisar", []).append(f"no se pudo leer el detalle ({e}); queda pendiente")
-            continue
-        d["leidos"] += occ_leer_detalle(v, h, url)
-
-
-def occ_bloqueo(r, e, en, peticiones):
-    """Anota en la bolsa la señal anti-bot que la detuvo: en qué petición y de qué tipo, y el [FALLO], que dice si
-    fue en el listado o en el detalle y cuántos detalles se leyeron. En Code en la nube, la bolsa se busca en Code
-    local, como con IpBloqueada (07/BUS-CANALES)."""
-    d = r["detalle"]
-    leidos = ""
-    # Una exploración de términos no pide detalles, así que no hay cuenta de detalles que anotar (07/BUS-BOLSAS)
-    if d is not None:
-        d["bloqueo"] = {"en": en, "peticion": peticiones[en], "tipo": e.tipo, "url": e.url}
-        leidos = f"; se leyeron {d['leidos']} de {d['candidatas']} detalles"
-    r["error"] = (f"{e.host} respondió con una señal anti-bot ({e.tipo}) en el {en}, petición {peticiones[en]} "
-                  f"({e.url}){leidos}; no se reintenta ni se le pide nada más en esta ejecución (07/BUS-BOLSAS, "
-                  "ADR 0010)")
-    if os.environ.get("CLAUDE_CODE_REMOTE") == "true":
-        r["error"] += "; en Code en la nube la bolsa recibe más bloqueos: busca esta bolsa en Code local"
-
-
-def occ(bid, conf, pref, familias, remotas, previo):
-    """Adaptador de OCC Mundial (06/CAT-BOLSAS): un listado por cada término de búsqueda de 05 y cada lugar de la
-    región de 04 en el país de la bolsa, más todo el país con el filtro remoto si el alcance del remoto lo incluye.
-    previo: lo que el estado dice de la bolsa (por_pedir) y, con --explorar, los términos explorados, que reemplazan
-    a los de 05 y no piden ningún detalle (07/BUS-BOLSAS)."""
-    explorar = previo["explorar"]
-    pais, terminos, sin_remoto, consultas = plan_de_bolsa(conf, pref, familias, remotas, explorar)
-    r = resultado_bolsa(bid, "Listado de OCC Mundial (GET, HTML), por término de búsqueda y lugar, " + (
-        "en exploración de términos, sin detalle" if explorar else
-        "y detalle de las candidatas hasta la primera señal anti-bot"), list(terminos.values()))
-    # La exploración solo reporta el rendimiento: no hay detalle que contar
-    r["detalle"] = None if explorar else {"candidatas": 0, "anteriores": 0, "pedidos": 0, "leidos": 0, "bloqueo": None,
-                                          "freno": None}
-    peticiones = collections.Counter()
-    recorrido = RecorridoDeBolsa(r, pref, familias, terminos)
-    en_el_listado = None
-    try:
-        # Una URL de muestra por cada forma del listado, con lugar y con el filtro remoto, y con toda su consulta, y
-        # una del detalle. El robots.txt es la primera petición del listado
-        peticiones["listado"] += 1
-        comprobar_robots(OCC_SITIO, [occ_url("x", "x", False, 2), occ_url("x", None, True, 2),
-                                     f"{OCC_SITIO}/empleo/oferta/1"], antibot=True)
-        occ_listados(recorrido, bid, pais, consultas, peticiones)
-    except SenalAntiBot as e:
-        # Lo listado se entrega; las consultas que faltaron dejan la cobertura incompleta
-        r["completa"] = False
-        en_el_listado = e
-    candidatas = recorrido.cerrar()
-    revisadas = recorrido.revisadas
-    r["remotas_revision"] = sin_remoto or (f"Filtro {OCC_REMOTO} en todo {pais}, " + "; ".join(revisadas) if revisadas
-                                           else f"Filtro {OCC_REMOTO} en todo {pais}: sin revisar, por la señal "
-                                                "anti-bot")
-    # Primero las que encajan y después las dudosas; en cada grupo, de la más nueva a la más vieja (el orden del
-    # listado desempata)
-    orden = sorted(candidatas, key=lambda v: (v["clasificacion_titulo"] != "encaja", occ_dias(v["_cuando"])))
-    pendientes = [] if explorar else por_pedir(r, bid, orden, previo)
-    if en_el_listado:
-        occ_bloqueo(r, en_el_listado, "listado", peticiones)
-    else:
-        try:
-            occ_detalles(r, pendientes, peticiones)
-        except SenalAntiBot as e:
-            occ_bloqueo(r, e, "detalle", peticiones)
-    for v in r["vacantes"] + r["remotas_fuera_de_region"]:
-        v.pop("_cuando", None)
-    return r
-
-
-def occ_listados(recorrido, bid, pais, consultas, peticiones):
-    """Recorre los listados de la bolsa y suma cada uno al recorrido, que queda con lo listado si una señal anti-bot
-    lo corta."""
-    for termino, lugar, remoto in consultas:
-        senal = None
-        try:
-            (tarjetas, total), cortado = occ_listar(termino, lugar, remoto, peticiones), ""
-        except SenalAntiBot as e:
-            if not getattr(e, "parcial", None):
-                raise
-            # Las páginas leídas antes de la señal se entregan; la consulta queda incompleta
-            (tarjetas, total), cortado, senal = e.parcial, " (cortado por la señal anti-bot)", e
-        url = occ_url(termino, lugar, remoto)
-        recorrido.sumar(termino, termino, remoto, tarjetas, total,
-                        f"«{termino}», {donde(pais, lugar, remoto)}: GET {url}{cortado}", cortado,
-                        lambda t: {**occ_vacante(recorrido.pref, bid, pais, t, remoto, url), "_cuando": t["cuando"]})
-        if senal:
-            raise senal
-
-
 # --- Principal --------------------------------------------------------------
 
 # Un adaptador por plataforma de reclutamiento (06/CAT-PLATAFORMAS). Uno nuevo es una función
@@ -2613,12 +2251,6 @@ def occ_listados(recorrido, bid, pais, consultas, peticiones):
 # antes de pedir nada pasa por comprobar_robots(); se registra aquí con el nombre que lleva la ficha en «plataforma».
 ADAPTADORES = {"workday": workday, "eightfold": eightfold, "workable": workable, "smartrecruiters": smartrecruiters,
                "oraclerecruitingcloud": oraclerecruitingcloud}
-# Un adaptador por bolsa de empleo (06/CAT-BOLSAS): una función (bid, conf, pref, familias, remotas, previo), con las
-# familias de 05/HAB-TERMINOS y lo que el estado dice de la bolsa, que devuelve resultado_bolsa() y elige con
-# por_pedir() las candidatas cuyo detalle pide; con previo["explorar"], lista esos términos en lugar de los de 05 y
-# no pide ningún detalle. Se registra con el nombre que lleva la ficha en «adaptador». La bolsa por navegador no pide
-# nada: lee el archivo de extracción de previo["extraccion"].
-BOLSAS = {"occ": occ, "navegador": navegador}
 
 
 def imprimir_revisar(vacantes):
@@ -2657,13 +2289,12 @@ def nombre_en_revisar(v):
 
 
 def informar(fid, r, explorar=False):
-    """La línea de una empresa o una bolsa en stderr, con su cobertura y sus líneas «revisar». Una bolsa detenida por
-    una señal anti-bot sale como [FALLO] y, debajo, lo que se entrega. En una exploración de términos, en lugar de
-    las líneas «revisar» de cada vacante, que no se registra, una línea por término con su rendimiento."""
+    """La línea de una empresa o una bolsa en stderr, con su cobertura y sus líneas «revisar», o la de su [FALLO]. En
+    una exploración de términos, en lugar de las líneas «revisar» de cada vacante, que no se registra, una línea por
+    término con su rendimiento."""
     if "error" in r:
         print(f"[FALLO] {fid}: {r['error']}", file=sys.stderr)
-        if "vacantes" not in r:
-            return
+        return
     en_region = sum(v["region_relacionada"] in ("Dentro", "Incluye") for v in r["vacantes"])
     # completa = None: la fuente no publica total (07/BUS-COBERTURA); se declara con su verificación
     estado = "OK" if r["completa"] else "SIN TOTAL" if r["completa"] is None else "INCOMPLETA"
@@ -2677,19 +2308,12 @@ def informar(fid, r, explorar=False):
     detalle = ""
     if r.get("detalle"):
         d = r["detalle"]
-        if d.get("freno"):
-            detalle = f"; detalle: freno activo, ninguno pedido de {d['candidatas']} pendientes: {d['freno']}"
-        elif "por_leer" in d:
-            detalle = (f"; detalle: {len(d['leidos'])} leídos de {d['candidatas']} candidatas, "
-                       f"{len(d['por_leer'])} por leer")
-        else:
-            detalle = f"; detalle: {d['leidos']} leídos de {d['candidatas']} candidatas"
+        detalle = f"; detalle: {len(d['leidos'])} leídos de {d['candidatas']} candidatas, {len(d['por_leer'])} por leer"
         if d.get("anteriores"):
             detalle += f" ({d['anteriores']} con detalle o evaluación de búsquedas anteriores)"
         if d.get("corte"):
             detalle += f"; corte: {d['corte']['tipo']} en el {d['corte']['en']}"
-    inicio = f"    entregado, {estado.lower()}:" if "error" in r else f"[{estado}] {fid}:"
-    print(f"{inicio} {cuenta} únicos; {en_region} en la región; remotas fuera de la región: "
+    print(f"[{estado}] {fid}: {cuenta} únicos; {en_region} en la región; remotas fuera de la región: "
           f"{len(r['remotas_fuera_de_region'])} ({r['remotas_revision']}){titulos}{detalle}", file=sys.stderr)
     if r.get("verificacion_cobertura"):
         print(f"    cobertura: {r['verificacion_cobertura']}", file=sys.stderr)
@@ -2701,7 +2325,7 @@ def informar(fid, r, explorar=False):
                   f"{n['candidatas']} candidatas", file=sys.stderr)
         return
     imprimir_revisar(r["vacantes"] + r["remotas_fuera_de_region"])
-    # Los detalles que el agente abre ahora, en su orden (bolsa por navegador)
+    # Los detalles que el agente abre ahora, en su orden
     if r.get("detalle") and r["detalle"].get("por_leer"):
         por_id = {v["job_id"]: v for v in r["vacantes"] + r["remotas_fuera_de_region"]}
         for jid in r["detalle"]["por_leer"]:
@@ -2719,27 +2343,21 @@ def buscar_empresa(eid, ficha, pref, remotas):
 
 
 def buscar_bolsa(bid, ficha, pref, remotas, previo):
-    """El resultado de una bolsa, con su adaptador, los términos de 05 y lo que el estado dice de ella."""
+    """El resultado de una bolsa, con los términos de 05 y lo que el estado dice de ella. Toda bolsa es por navegador:
+    el script no lee ninguna de la red (ADR 0017)."""
     conf = leer_ficha_bolsa(bid, ficha)
-    adaptador = BOLSAS.get(conf["adaptador"].strip().lower())
-    if adaptador is None:
-        raise Fallo(f"el adaptador {conf['adaptador']!r} no existe en el script (hay: {', '.join(BOLSAS)}; "
-                    "06/CAT-BOLSAS)")
-    # Antes de que un adaptador por script toque la red
-    if previo["extraccion"] is not None and adaptador is not navegador:
-        raise Fallo(f"--extraccion solo vale para una bolsa por navegador («adaptador»: «navegador» en su ficha, "
-                    f"06/CAT-BOLSAS); esta usa {conf['adaptador']!r}")
-    return adaptador(bid, conf, pref, leer_terminos(MODULO_05), remotas, previo)
+    return navegador(bid, conf, pref, leer_terminos(MODULO_05), remotas, previo)
 
 
-def por_navegador(bolsas):
-    """Las bolsas del catálogo cuya ficha dice «adaptador»: «navegador». Una ficha que no se puede leer no cuenta:
-    sale como [FALLO] al buscarla."""
+def bolsas_legibles(bolsas):
+    """Las bolsas del catálogo con una ficha que se puede leer, que son todas por navegador. Una ficha que no se puede
+    leer, como la de una copia que buscaba OCC con el script, no cuenta: sale como [FALLO] al buscarla, con lo que
+    hay que corregir."""
     elegidas = []
     for bid, ficha_bolsa in bolsas.items():
         try:
-            if leer_ficha_bolsa(bid, ficha_bolsa)["adaptador"].strip().lower() == "navegador":
-                elegidas.append(bid)
+            leer_ficha_bolsa(bid, ficha_bolsa)
+            elegidas.append(bid)
         except Fallo:
             pass
     return elegidas
@@ -2762,20 +2380,15 @@ def salida_en_utf8():
 def main():
     salida_en_utf8()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
-                                 epilog=f"Plataformas con adaptador: {', '.join(ADAPTADORES)}. Bolsas de empleo con "
-                                        f"adaptador: {', '.join(BOLSAS)}.")
+                                 epilog=f"Plataformas con adaptador: {', '.join(ADAPTADORES)}.")
     ap.add_argument("ids", nargs="*", metavar="ID", help="IDs EMP- y BOL- de 06 (por defecto, los dos catálogos)")
     ap.add_argument("--salida", help="archivo JSON de salida (por defecto, stdout)")
     ap.add_argument("--sin-remotas", action="store_true", help="omitir el listado de vacantes remotas")
     ap.add_argument("--copia", metavar="CARPETA",
                     help="leer el 04, el 05 y el 06 de otra copia (por defecto, la del script)")
     ap.add_argument("--estado", metavar="ARCHIVO",
-                    help="el JSON de `registros.py estado-bolsas`: no pide el detalle de las vacantes de bolsa que ya "
-                         "lo tienen o tienen evaluación, y aplica el freno (por defecto, pide el de todas las "
-                         "candidatas)")
-    ap.add_argument("--sin-freno", action="store_true",
-                    help="con --estado, pide los detalles pendientes aunque el freno esté activo; solo con permiso del "
-                         "titular (07/BUS-BOLSAS)")
+                    help="el JSON de `registros.py estado-bolsas`, con --extraccion: las vacantes de bolsa que ya "
+                         "tienen detalle o evaluación salen como «anterior», y las pendientes van primero en por_leer")
     ap.add_argument("--explorar", nargs="+", metavar="TERMINO",
                     help="exploración de términos en una sola bolsa: lista estos términos en lugar de los de 05, sin "
                          "pedir detalles, y solo reporta su rendimiento; `registros.py importar` rechaza su salida "
@@ -2784,8 +2397,6 @@ def main():
                     help="el archivo de extracción que escribe el agente al recorrer una bolsa por navegador: el "
                          "script lo lee en lugar de la red, con un solo ID BOL- (07/BUS-ACCESO-CODE)")
     a = ap.parse_args()
-    if a.sin_freno and a.estado is None:
-        ap.error("--sin-freno solo vale con --estado: sin el estado no hay freno")
     explorar = None
     if a.explorar is not None:
         if a.estado is not None:
@@ -2816,7 +2427,7 @@ def main():
                      f"--extraccion (hay: {', '.join(bolsas) or 'ninguna'})")
         extraccion = leer_extraccion(a.extraccion, pedidas[0], RAIZ, explorar)
     # Sin IDs, la búsqueda normal no recorre las bolsas por navegador: se piden aparte (ADR 0017)
-    saltadas = [] if a.ids else por_navegador(bolsas)
+    saltadas = [] if a.ids else bolsas_legibles(bolsas)
     pedidas = [i for i in pedidas if i not in saltadas]
     if a.sin_remotas and not pref["localidades"]:
         ap.error("04 solo acepta remoto (localidades vacía): con --sin-remotas no habría nada que buscar")
@@ -2833,13 +2444,12 @@ def main():
     for fid in sorted(pedidas, key=lambda i: i in bolsas):
         es_bolsa = fid in bolsas
         try:
-            previo = {"con_detalle": set(), "pendientes": set(), "bloqueos": 0, **estado.get(fid, {}),
-                      "sin_freno": a.sin_freno, "explorar": explorar, "extraccion": extraccion}
+            previo = {"con_detalle": set(), "pendientes": set(), **estado.get(fid, {}), "explorar": explorar,
+                      "extraccion": extraccion}
             r = (buscar_bolsa(fid, bolsas[fid], pref, not a.sin_remotas, previo) if es_bolsa
                  else buscar_empresa(fid, empresas[fid], pref, not a.sin_remotas))
         except Fallo as e:
             r = {"bolsa_id" if es_bolsa else "empresa_id": fid, "error": str(e)}
-        # Una bolsa detenida por una señal anti-bot entrega su resultado con el error
         fallos += "error" in r
         res["bolsas" if es_bolsa else "empresas"].append(r)
         informar(fid, r, explorar)

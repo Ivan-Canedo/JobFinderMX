@@ -1,6 +1,6 @@
 # 06 — Empresas objetivo y fichas
 
-**Versión:** 1.11 — 2026-12-05 — CAT-BOLSAS: la bolsa por navegador y su bloque de configuración, con la pausa y los topes.
+**Versión:** 1.12 — 2026-12-05 — CAT-BOLSAS: toda bolsa es por navegador; sale la sección de la bolsa que el script leía por su cuenta, y una ficha de una copia anterior se migra con `registros.py migrar-bolsas`.
 **Estado:** plantilla sin empresas. Las agrega el paso 7 de `/configurar` (Empresas), cada una con su ficha y la configuración de su plataforma de reclutamiento.
 
 ## CAT-EMPRESAS — Catálogo
@@ -183,30 +183,11 @@ Lo que pone cada plataforma en el bloque de configuración de una ficha y cómo 
 | ID | Bolsa | Versión de ficha | Fecha de comprobación |
 | --- | --- | --- | --- |
 
-Una bolsa de empleo es un sitio donde los empleadores publican sus vacantes y donde se postula, como OCC Mundial; un agregador no lo es (07/BUS-REGLAS). El script de búsqueda la recorre por término de búsqueda (05/HAB-TERMINOS) y lugar (04/PREF-UBICACION), no por empresa, y sin argumentos busca en todas las filas de esta tabla, salvo las bolsas por navegador, además de las de CAT-EMPRESAS.
+Una bolsa de empleo es un sitio donde los empleadores publican sus vacantes y donde se postula; un agregador no lo es (07/BUS-REGLAS). Se busca por término de búsqueda (05/HAB-TERMINOS) y lugar (04/PREF-UBICACION), no por empresa.
 
 - **Una bolsa = una fila + una ficha** `## BOL-<##> — <Nombre de la bolsa>` en este archivo, con IDs que no se reutilizan (`BOL-01`, `BOL-02`…).
-- **Bolsa por navegador:** el agente la recorre con su navegador solo cuando el titular la pide, y el script recibe lo que leyó en un archivo de extracción, sin tocar la red (07/BUS-ACCESO-CODE, ADR 0017). La búsqueda normal no la recorre: la salta y lo dice en una línea. Su adaptador es `navegador`.
-- **Bolsa por script:** las que lista `python3 -I herramientas/buscar.py --help` con un adaptador propio, descritas abajo.
+- **Toda bolsa es por navegador:** el agente la recorre con su navegador solo cuando el titular la pide, y el script recibe lo que leyó en un archivo de extracción, sin tocar la red (07/BUS-ACCESO-CODE, ADR 0017). El script no lee ninguna bolsa por su cuenta. La búsqueda normal no la recorre: la salta y lo dice en una línea.
 - **La ficha solo lleva la bolsa:** su primera línea dice `**Ficha <versión>** — comprobada el <fecha>.`, y su `### Configuración` lleva el bloque que lee el script. Nada del perfil: los términos van en 05 y los lugares en 04.
-
-  ```json
-  {
-    "adaptador": "occ",
-    "pais": "<código>"
-  }
-  ```
-
-  | Campo | Qué lleva |
-  | --- | --- |
-  | `adaptador` | El nombre de su adaptador, en minúsculas: `navegador` para una bolsa por navegador |
-  | `pais` | El código ISO 3166-1 alfa-2 del país de la bolsa: se buscan los lugares de la región de 04 en ese país y, si el alcance del remoto lo incluye, todo el país con el filtro remoto. Si no hay ninguno de los dos, la bolsa sale como `[FALLO]` |
-  | `pausa` | Los segundos fijos entre dos páginas. La plantilla usa 5 |
-  | `paginas` | Las páginas que se leen como máximo de cada listado. La plantilla usa 3 |
-  | `detalles` | Los detalles que se leen como máximo en cada pedido. La plantilla usa 10 |
-
-  `pausa`, `paginas` y `detalles` solo van en una bolsa por navegador, y solo si difieren de los de la plantilla.
-  Una bolsa por navegador lleva, por ejemplo:
 
   ```json
   {
@@ -215,54 +196,18 @@ Una bolsa de empleo es un sitio donde los empleadores publican sus vacantes y do
   }
   ```
 
-  Si `pausa` no es un número mayor que 0, o `paginas` o `detalles` no son un entero desde 1, la bolsa sale como `[FALLO]`.
+  | Campo | Qué lleva |
+  | --- | --- |
+  | `adaptador` | `navegador`, en minúsculas. Otro valor deja la bolsa como `[FALLO]` |
+  | `pais` | El código ISO 3166-1 alfa-2 del país de la bolsa: se buscan los lugares de la región de 04 en ese país y, si el alcance del remoto lo incluye, todo el país con el filtro remoto. Si no hay ninguno de los dos, la bolsa sale como `[FALLO]` |
+  | `pausa` | Los segundos fijos entre dos páginas. La plantilla usa 5 |
+  | `paginas` | Las páginas que se leen como máximo de cada listado. La plantilla usa 3 |
+  | `detalles` | Los detalles que se leen como máximo en cada pedido. La plantilla usa 10 |
 
-- **Comprobación:** al dar de alta una bolsa, correr una exploración de términos solo en ella, con los términos de 05/HAB-TERMINOS (07/BUS-BOLSAS): lista sin pedir ningún detalle, así que no gasta las lecturas que la bolsa vigila. La bolsa no debe salir como `[FALLO]`; la exploración no se registra. El alta la guía el paso 7 de `/configurar` («Bolsas de empleo»), que también ofrece las bolsas del país del titular.
+  `pausa`, `paginas` y `detalles` solo van si difieren de los de la plantilla. Si `pausa` no es un número mayor que 0, o `paginas` o `detalles` no son un entero desde 1, la bolsa sale como `[FALLO]`.
 
-### OCC Mundial
-
-- **`adaptador`:** `occ`. **`pais`:** `MX`.
-- **Hosts:** `www.occ.com.mx`.
-- **Acceso:** sin login, sin cookies y con 2 s de pausa antes de cada petición. El `robots.txt` permite el listado, con su consulta y su filtro de modalidad, y el detalle.
-- **Listado:** `GET https://www.occ.com.mx/empleos/de-<término>/[en-<lugar>/][tipo-home-office-remoto/]?page=<n>&sort=2`, en HTML; `sort=2` ordena de la más nueva a la más vieja, y la página 1 va sin `page`. El término y el lugar van como slug: minúsculas, sin acentos y con guiones (`de-analista-de-datos`, `en-ciudad-a`).
-  - **Búsquedas:** una por cada término de 05 y cada lugar de la región de 04 en el país de la bolsa: cada nombre de un grupo con `nombres`, cada división de un grupo de división completa, y sin `en-<lugar>` por un grupo de país completo. Si el alcance del remoto incluye ese país, también una por término en todo el país con `tipo-home-office-remoto/`; todas estas van antes que las de lugar.
-  - **Marcador:** el total de la consulta en `data-total-offers` del `<h1>`. Si la primera página no lo trae, no es un listado vacío: si es un reto, es la señal anti-bot (abajo, «Detalle»); si no, la bolsa sale como `[FALLO]`, porque el sitio pudo haber cambiado.
-  - **Tarjetas:** cada `<li class="vacancy-card…" data-id=…>`. El ItemList JSON-LD de la página omite las tarjetas «Recomendada», así que no sirve como fuente de IDs.
-  - **Tarjetas fijas:** cuando la consulta tiene varias páginas, unas tarjetas se repiten al inicio de cada una y no respetan los filtros ni cuentan en el total; se descuentan. Fija es solo la que se repite: con una sola página no se distinguen y no se descarta ninguna, aunque la primera diga «Recomendada».
-  - **Fin y cobertura:** el recorrido termina en la primera página sin tarjetas nuevas o, desde la segunda página, al reunir el total; en la primera no, porque las fijas pueden completarlo. Los IDs únicos, sin las fijas, deben igualar `data-total-offers`.
-- **Modalidad:** las tarjetas no la dicen; sale del filtro con que se listó la vacante. Las de un listado remoto llevan `Remoto (filtro tipo-home-office-remoto de OCC)`, y las demás, ninguna.
-- **Vigencia:** aparecer en el listado de la bolsa es la evidencia (07/BUS-VIGENCIA): `Confirmada abierta`.
-- **Detalle:** `GET https://www.occ.com.mx/empleo/oferta/<data-id>`, solo de las candidatas y hasta la primera señal anti-bot (07/BUS-BOLSAS). Trae el `JobPosting` en JSON-LD, con las claves en mayúscula inicial; se lee con `raw_decode` desde la primera `{`, porque el bloque termina en `};`. Su `canonical` es la `url_oficial`.
-  - **`ValidThrough`** es `DatePosted` + 60 días, un plazo fijo: no se usa como vigencia.
-  - **Un 404** deja la vacante `No verificable`. Un `JobPosting` con otro `identifier.Value` también, con el motivo «devolvió otro ID».
-  - **Señal anti-bot:** HTTP 403 con el cuerpo `scraping abuse`, o una página con `challenge-platform` o «Just a moment…» sin el `JobPosting` (o, en el listado, sin `data-total-offers`), servida con 403 o con 200. Ante la duda se retrocede: cualquier 403 o 429 de OCC, también el de su `robots.txt`, cuenta como señal.
-
-| Columna | Campo de la tarjeta |
-| --- | --- |
-| `bolsa_id` | El ID de la bolsa en esta tabla |
-| `job_id` | `data-id` |
-| `titulo` | `vacancy-card__title`, literal |
-| `empresa_literal` | `vacancy-card__company-text`, literal, también «Empresa confidencial» |
-| `sueldo_literal` | `vacancy-card__salary`, literal |
-| `url_oficial` | `https://www.occ.com.mx/empleo/oferta/<data-id>` |
-| `ubicacion_literal` | El primer texto de `vacancy-card__location`, como «Alcaldía, Estado» |
-| `modalidad_literal` | La del filtro con que se listó (arriba) |
-| `fecha_publicacion` | Vacía: la fecha de la tarjeta es relativa («Hace 2 semanas»), y la antigüedad sale de la primera detección (07/BUS-FECHAS). La fecha relativa solo sirve para ordenar las candidatas para el detalle |
-| `observaciones.url_fuente` | URL de la primera página del listado que la trajo |
-
-Con el detalle leído, la vacante cambia o suma estos campos:
-
-| Campo | Campo del `JobPosting` |
-| --- | --- |
-| `titulo` | `Title` |
-| `descripcion` | `Description`, en texto |
-| `fecha_publicacion` | `DatePosted` (`AAAA-MM-DD`) |
-| `empresa_literal` | `HiringOrganization.Name` |
-| `ubicacion_detalle` | `JobLocation.Address`: `localidad` (`AddressLocality`, a veces vacía), `division` (`AddressRegion`) y `pais` (`AddressCountry`) |
-| `sueldo_detalle` | `BaseSalary`: «No publicado» si es `0/0`; si no, mínimo y máximo con su moneda y su unidad |
-| `tipo_empleo` | `EmploymentType`, literal |
-| `url_oficial` | La `canonical` de la página |
-| `estado_detalle` | `leido`; sin detalle, `pendiente`, y tras un 404 u otro ID, `no verificable` |
+- **Ficha de una copia anterior a la v3.3:** el `adaptador` de la bolsa que el script leía por su cuenta deja la bolsa como `[FALLO]` con el mensaje que dice cómo pasarla a bolsa por navegador: `registros.py migrar-bolsas` (11/REG-LOCAL).
+- **Comprobación:** al dar de alta una bolsa, se puede correr una exploración de términos solo en ella, con los términos de 05/HAB-TERMINOS (07/BUS-BOLSAS). La bolsa no debe salir como `[FALLO]`; la exploración no se registra.
 
 ## FICHA-PLANTILLA — Contenido de cada ficha
 

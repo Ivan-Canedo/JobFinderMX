@@ -7,8 +7,8 @@ Cada prueba arma una copia ficticia con el script, un 04, un 06 y, si busca en u
 La configuración que falta se prueba por la línea de comandos, porque el script se detiene antes de
 cualquier petición. La clasificación de ubicaciones y cada adaptador se prueban corriendo main() con un
 portal falso de su plataforma (Workday, Eightfold, Workable, SmartRecruiters u Oracle Recruiting Cloud) en
-lugar de la red. La bolsa OCC Mundial se prueba con OccFalso, que reemplaza la red misma (urlopen), para
-ejercitar el pedir() real que distinguirá sus señales anti-bot. Los anuncios y los lugares son ficticios,
+lugar de la red. Una bolsa de empleo se prueba por la línea de comandos con un archivo de extracción y la red
+saboteada (SIN_RED), que comprueba que el script no hace ninguna petición. Los anuncios y los lugares son ficticios,
 con los códigos XA, XB, XC y XD, que la norma ISO reserva y no son países.
 """
 import contextlib
@@ -1899,874 +1899,13 @@ class ComprobacionesDeOracle(ConPortalFalso):
         self.assertIn("/hcmUI/CandidateExperience/", r.stderr)
 
 
-class OccFalso:
-    """OCC Mundial ficticio a nivel de red: reemplaza urllib.request.urlopen, así que se ejercita el pedir() real.
-    Sirve robots.txt y el listado en HTML.
-
-    Cada anuncio es un dict con id, titulo, ubicacion, empresa, sueldo, clase (las clases extra de su tarjeta, como
-    vacancy-card--recomendada) y en: las consultas que lo traen, como
-    (término, lugar) con los slugs de la URL; lugar «remoto» es todo el país con el filtro tipo-home-office-remoto, y
-    None, todo el país sin filtro. Como el sitio real: por_pagina tarjetas de la consulta por página y su total en
-    data-total-offers del <h1>; si la consulta tiene más de una página, las fijas (anuncios que no son de la consulta
-    ni cuentan en el total) se repiten al inicio de cada página; la página siguiente a la última llega sin tarjetas
-    ni marcador. reto: toda página del listado es el reto «Just a moment…» de Cloudflare, servido con 200; con un
-    conjunto de slugs de términos, solo las de esos términos. reto_desde_pagina: las páginas del listado desde esa
-    son el reto servido con 403, como lo vio la prueba real (ticket 09).
-
-    El detalle (/empleo/oferta/<id>) trae el JobPosting del anuncio en JSON-LD, con el «};» final que deja el sitio
-    real, y su canonical. publicada: su DatePosted. detalle: lo que responde en su lugar: «404», «abuso» (HTTP 403 con
-    el cuerpo «scraping abuse»), «reto» (el reto servido con 200), «reto 403» o «sin jobposting» (una página normal sin
-    él) o «403» (un 403 sin señal en el cuerpo). robots None: su robots.txt responde 403 «scraping abuse». Anota en
-    detalles los IDs pedidos y en cabeceras las de cada petición."""
-
-    SITIO = "https://www.occ.com.mx"
-    RETO = ('<!DOCTYPE html><html><head><title>Just a moment...</title></head><body>'
-            '<script src="/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1"></script></body></html>')
-
-    def __init__(self, anuncios, fijas=(), por_pagina=20, reto=False, robots="User-agent: *\nDisallow: /cuenta/\n",
-                 reto_desde_pagina=None):
-        self.anuncios, self.fijas, self.por_pagina = list(anuncios), list(fijas), por_pagina
-        self.reto, self.robots, self.reto_desde_pagina = reto, robots, reto_desde_pagina
-        self.pedidas, self.listados, self.detalles, self.cabeceras = [], [], [], []
-
-    def tarjeta(self, a):
-        return (f'<li class="vacancy-card {a.get("clase", "")}" data-id=\'{a["id"]}\' data-lc="ListOffers">'
-                f'<h2 class="vacancy-card__title"><a href="/empleo/oferta/{a["id"]}-puesto">'
-                f'{html.escape(a["titulo"])}</a></h2>'
-                f'<p class="vacancy-card__company-text">{html.escape(a.get("empresa", "Empresa confidencial"))}</p>'
-                f'<p class="vacancy-card__salary">{html.escape(a.get("sueldo", "Sueldo no mostrado"))}</p>'
-                f'<p class="vacancy-card__location"><span>{html.escape(a["ubicacion"])}</span>'
-                f'<span>{html.escape(a.get("cuando", "Hace 2 días"))}</span></p></li>\n')
-
-    def jobposting(self, a):
-        return {"@context": "http://schema.org", "@type": "JobPosting", "Title": a["titulo"],
-                "Url": f"{self.SITIO}/empleo/oferta/{a['id']}-", "identifier": {"Value": a.get("id_detalle", a["id"])},
-                "DatePosted": a.get("publicada", "2026-11-20"), "ValidThrough": "2027-01-19",
-                "EmploymentType": "Tiempo completo",
-                "HiringOrganization": {"Name": a.get("empresa", "Empresa confidencial")},
-                "JobLocation": {"Address": {"AddressLocality": a.get("localidad", "Ciudad A1"),
-                                            "AddressRegion": "Estado A", "AddressCountry": "XA"}},
-                "BaseSalary": a.get("sueldo_detalle", {"Currency": "XTS", "Value": {"MinValue": 0, "MaxValue": 0,
-                                                                                     "UnitText": "MONTH"}}),
-                "Description": a.get("descripcion", "<p>Requisitos:</p><ul><li>SQL</li><li>Python</li></ul>")}
-
-    def detalle(self, req, jid):
-        self.detalles.append(jid)
-        a = next((a for a in self.anuncios if a["id"] == jid), None)
-        modo = a.get("detalle") if a else "404"
-        url = req.full_url
-        if modo == "404":
-            raise urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO(b"<html>No encontrada</html>"))
-        if modo == "abuso":
-            raise urllib.error.HTTPError(url, 403, "Forbidden", {}, io.BytesIO(b"scraping abuse"))
-        if modo == "403":
-            raise urllib.error.HTTPError(url, 403, "Forbidden", {}, io.BytesIO(b"<html>Forbidden</html>"))
-        if modo == "reto 403":
-            raise urllib.error.HTTPError(url, 403, "Forbidden", {}, io.BytesIO(self.RETO.encode()))
-        if modo == "reto":
-            return io.BytesIO(self.RETO.encode())
-        jsonld = ("" if modo == "sin jobposting" else
-                  f'<script type="application/ld+json">{json.dumps(self.jobposting(a), ensure_ascii=False)};</script>')
-        return io.BytesIO((f'<html><head><link rel="canonical" href="{self.SITIO}/empleo/oferta/{jid}">'
-                           f'<script type="application/ld+json">{{"@type": "Organization"}}</script>{jsonld}'
-                           f'</head><body><h1>{html.escape(a["titulo"])}</h1></body></html>').encode())
-
-    def __call__(self, req, timeout=None):
-        url = req.full_url
-        self.pedidas.append(url)
-        self.cabeceras.append({k.lower(): v for k, v in req.header_items()})
-        u = urllib.parse.urlsplit(url)
-        if f"{u.scheme}://{u.netloc}" != self.SITIO:
-            raise AssertionError(f"petición inesperada: {url}")
-        if u.path == "/robots.txt":
-            if self.robots is None:
-                raise urllib.error.HTTPError(url, 403, "Forbidden", {}, io.BytesIO(b"scraping abuse"))
-            return io.BytesIO(self.robots.encode())
-        m = re.fullmatch(r"/empleo/oferta/(\d+)", u.path)
-        if m:
-            return self.detalle(req, m.group(1))
-        m = re.fullmatch(r"/empleos/de-([^/]+)/(?:en-([^/]+)/)?(tipo-home-office-remoto/)?", u.path)
-        if not m:
-            raise AssertionError(f"petición inesperada: {url}")
-        q = urllib.parse.parse_qs(u.query)
-        if q.get("sort") != ["2"]:
-            raise AssertionError(f"el listado debe ir ordenado por fecha (sort=2): {url}")
-        termino, lugar, pagina = m.group(1), "remoto" if m.group(3) else m.group(2), int(q.get("page", ["1"])[0])
-        self.listados.append((termino, lugar, pagina))
-        if self.reto is True or termino in (self.reto or ()):
-            return io.BytesIO(self.RETO.encode())
-        if self.reto_desde_pagina and pagina >= self.reto_desde_pagina:
-            raise urllib.error.HTTPError(url, 403, "Forbidden", {}, io.BytesIO(self.RETO.encode()))
-        de_consulta = [a for a in self.anuncios if (termino, lugar) in a["en"]]
-        paginas = max(1, -(-len(de_consulta) // self.por_pagina))
-        if pagina > paginas:
-            return io.BytesIO(b'<html><body><h1 class="title">0 empleos</h1><ul></ul></body></html>')
-        tarjetas = (self.fijas if paginas > 1 else []) + de_consulta[(pagina - 1) * self.por_pagina:
-                                                                       pagina * self.por_pagina]
-        return io.BytesIO((f'<html><body><h1 class="title" data-total-offers="{len(de_consulta)}">{len(de_consulta)} '
-                           f'empleos</h1><ul>{"".join(self.tarjeta(a) for a in tarjetas)}</ul></body></html>').encode())
-
-
-def anuncio_occ(jid, ubicacion, *en, titulo="Analista de datos", **campos):
-    return {"id": jid, "titulo": titulo, "ubicacion": ubicacion, "en": list(en), **campos}
-
-
-class ConOccFalso(CopiaFicticia):
-    BOLSA = ficha_bolsa("BOL-01", {"adaptador": "occ", "pais": "XA"})
-
-    def buscar_bolsa(self, bloque_04, occ, bloque_05, *argumentos, empresas=None, bolsas=None, codigo_esperado=0,
-                     nube=False):
-        """Corre main() del script de la copia con OCC falso como red. empresas: {EMP-ID: portal falso} que se buscan
-        junto a la bolsa, con su portal tras la misma red; bolsas: las fichas del catálogo de bolsas (por defecto,
-        BOL-01 en OCC); nube: corre como Code en la nube (CLAUDE_CODE_REMOTE=true). Devuelve la salida JSON completa
-        y stderr."""
-        empresas = empresas or {}
-        self.escribir(modulo_04(bloque_04),
-                      modulo_06({eid: ficha(eid, {"plataforma": p.PLATAFORMA, "portal": p.PORTAL, "consulta": None})
-                                 for eid, p in empresas.items()}, bolsas or {"BOL-01": self.BOLSA}),
-                      None if bloque_05 is None else modulo_05(bloque_05))
-        especificacion = importlib.util.spec_from_file_location("buscar_copia", self.dir / "herramientas" / "buscar.py")
-        script = importlib.util.module_from_spec(especificacion)
-        especificacion.loader.exec_module(script)
-        for p in empresas.values():
-            p.script = script
-
-        def red(req, timeout=None):
-            if req.full_url.startswith(OccFalso.SITIO):
-                return occ(req, timeout)
-            portal = next(p for p in empresas.values() if req.full_url.startswith(getattr(p, "HOST", "-")))
-            cuerpo = json.loads(req.data) if req.data else None
-            respuesta = portal(req.full_url, cuerpo, como_json=req.get_header("Accept") == "application/json")
-            return io.BytesIO((respuesta if isinstance(respuesta, str) else json.dumps(respuesta)).encode())
-
-        self.esperas = []
-        entorno = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_REMOTE"}
-        if nube:
-            entorno["CLAUDE_CODE_REMOTE"] = "true"
-        salida, errores, codigo = io.StringIO(), io.StringIO(), 0
-        with mock.patch.object(sys, "argv", ["buscar.py", *argumentos]), \
-                mock.patch.object(script.urllib.request, "urlopen", red), \
-                mock.patch.object(script.time, "sleep", self.esperas.append), \
-                mock.patch.dict(os.environ, entorno, clear=True), \
-                contextlib.redirect_stdout(salida), contextlib.redirect_stderr(errores):
-            try:
-                script.main()
-            except SystemExit as e:
-                codigo = e.code
-        self.assertEqual(codigo, codigo_esperado, errores.getvalue())
-        self.assertNotIn("Traceback", errores.getvalue())
-        return json.loads(salida.getvalue()), errores.getvalue()
-
-
-class BolsaOcc(ConOccFalso):
-    EN_A1 = preferencias([grupo("XA", ["Estado A"], ["Ciudad A1"])])
-    TERMINOS = terminos(ROL_01=(["analista de datos"], ["analista de datos"]))
-
-    def test_cada_vacante_sale_con_su_bolsa_y_los_campos_literales_de_su_tarjeta(self):
-        occ = OccFalso([anuncio_occ("101", "Ciudad A1, Estado A", ("analista-de-datos", "ciudad-a1"),
-                                    empresa="Empresa confidencial", sueldo="$20,000 - $25,000 Mensual")])
-        salida, errores = self.buscar_bolsa(self.EN_A1, occ, self.TERMINOS)
-        self.assertEqual(salida["empresas"], [])
-        r = salida["bolsas"][0]
-        self.assertEqual(r["bolsa_id"], "BOL-01")
-        v = r["vacantes"][0]
-        self.assertEqual({k: v[k] for k in ("bolsa_id", "job_id", "titulo", "empresa_literal", "sueldo_literal",
-                                            "ubicacion_literal", "region_relacionada", "modalidad_literal",
-                                            "fecha_publicacion", "url_oficial", "estado_vigencia")},
-                         {"bolsa_id": "BOL-01", "job_id": "101", "titulo": "Analista de datos",
-                          "empresa_literal": "Empresa confidencial", "sueldo_literal": "$20,000 - $25,000 Mensual",
-                          "ubicacion_literal": "Ciudad A1, Estado A", "region_relacionada": "Dentro",
-                          "modalidad_literal": None, "fecha_publicacion": "2026-11-20",
-                          "url_oficial": OccFalso.SITIO + "/empleo/oferta/101",
-                          "estado_vigencia": "Confirmada abierta"})
-        self.assertNotIn("empresa_id", v)
-        # Con una sola página, la siguiente llega sin tarjetas y termina el recorrido; después, el detalle
-        self.assertEqual(occ.listados, [("analista-de-datos", "ciudad-a1", 1), ("analista-de-datos", "ciudad-a1", 2)])
-        self.assertEqual(occ.detalles, ["101"])
-        self.assertIn("[OK] BOL-01: 1/1 únicos; 1 en la región", errores)
-        self.assertNotIn("revisar", errores)
-
-    def test_la_cobertura_cuadra_al_descontar_las_tarjetas_fijas_de_cada_pagina(self):
-        consulta = ("analista-de-datos", "ciudad-a1")
-        fijas = [anuncio_occ(f"9{i}", "Ciudad Z, Estado Z", titulo="Recomendada", clase="vacancy-card--recomendada")
-                 for i in range(2)]
-        de_consulta = [anuncio_occ(str(100 + i), "Ciudad A1, Estado A", consulta) for i in range(7)]
-        occ = OccFalso(de_consulta, fijas=fijas, por_pagina=3)
-        salida, errores = self.buscar_bolsa(self.EN_A1, occ, self.TERMINOS)
-        r = salida["bolsas"][0]
-        self.assertEqual((r["total_reportado"], r["unicos"], r["completa"]), (7, 7, True))
-        self.assertEqual(sorted(v["job_id"] for v in r["vacantes"]), [str(100 + i) for i in range(7)])
-        self.assertEqual(r["fuera_de_region"], [])
-        # Con las 7 reunidas en la página 3, no pide la 4
-        self.assertEqual(occ.listados, [(*consulta, 1), (*consulta, 2), (*consulta, 3)])
-        self.assertIn("[OK] BOL-01: 7/7 únicos", errores)
-        # Una pausa antes de cada petición a OCC, salvo la primera (robots.txt): 3 páginas y 7 detalles
-        self.assertEqual(self.esperas, [2] * 10)
-
-    def test_con_una_sola_pagina_no_se_descarta_ninguna_tarjeta(self):
-        # La primera puede llevar «Recomendada» y ser de la consulta: con una página no se distingue de una fija
-        occ = OccFalso([anuncio_occ("101", "Ciudad A1, Estado A", ("analista-de-datos", "ciudad-a1"),
-                                    clase="vacancy-card--recomendada"),
-                        anuncio_occ("102", "Ciudad A1, Estado A", ("analista-de-datos", "ciudad-a1"))])
-        salida, errores = self.buscar_bolsa(self.EN_A1, occ, self.TERMINOS)
-        r = salida["bolsas"][0]
-        self.assertEqual((r["total_reportado"], r["unicos"], r["completa"]), (2, 2, True))
-        self.assertEqual([v["job_id"] for v in r["vacantes"]], ["101", "102"])
-
-    def test_el_recorrido_termina_en_la_primera_pagina_sin_tarjetas_aunque_no_llegue_al_total(self):
-        consulta = ("analista-de-datos", "ciudad-a1")
-
-        class OccQueSeQuedaCorto(OccFalso):
-            def __call__(self, req, timeout=None):
-                respuesta = super().__call__(req, timeout)
-                cuerpo = respuesta.read().decode()
-                return io.BytesIO(cuerpo.replace('data-total-offers="4"', 'data-total-offers="5"').encode())
-
-        occ = OccQueSeQuedaCorto([anuncio_occ(str(100 + i), "Ciudad A1, Estado A", consulta) for i in range(4)],
-                                 por_pagina=2)
-        salida, errores = self.buscar_bolsa(self.EN_A1, occ, self.TERMINOS)
-        r = salida["bolsas"][0]
-        self.assertEqual((r["total_reportado"], r["unicos"], r["completa"]), (5, 4, False))
-        self.assertEqual(occ.listados, [(*consulta, 1), (*consulta, 2), (*consulta, 3)])
-        self.assertIn("[INCOMPLETA] BOL-01: 4/5 únicos", errores)
-
-    def test_una_primera_pagina_sin_su_marcador_es_un_fallo_y_no_un_listado_vacio(self):
-        class OccSinMarcador(OccFalso):
-            def __call__(self, req, timeout=None):
-                cuerpo = super().__call__(req, timeout).read().decode()
-                return io.BytesIO(re.sub(r' data-total-offers="\d+"', "", cuerpo).encode())
-
-        occ = OccSinMarcador([anuncio_occ("101", "Ciudad A1, Estado A", ("analista-de-datos", "ciudad-a1"))])
-        salida, errores = self.buscar_bolsa(self.EN_A1, occ, self.TERMINOS, codigo_esperado=1)
-        r = salida["bolsas"][0]
-        self.assertEqual(set(r), {"bolsa_id", "error"})
-        self.assertIn("data-total-offers", r["error"])
-        self.assertIn("[FALLO] BOL-01: ", errores)
-        self.assertEqual(occ.listados, [("analista-de-datos", "ciudad-a1", 1)])
-
-    def busquedas(self, bloque_04, bloque_05=None):
-        """Las consultas (término, lugar) que pidió el script, en orden, con OCC sin vacantes."""
-        occ = OccFalso([])
-        self.buscar_bolsa(bloque_04, occ, bloque_05 or self.TERMINOS)
-        return [(t, l) for t, l, _ in occ.listados]
-
-    def test_hay_una_busqueda_por_cada_termino_y_lugar_y_las_remotas_van_primero(self):
-        bloque_05 = terminos(ROL_01=(["Analista de datos", "power bi"], []),
-                             ROL_02=(["Científico de datos", "analista  de  datos"], []))
-        bloque_04 = preferencias([grupo("XA", ["Estado A"], ["Ciudad A1", "Municipio Á2"]),
-                                  grupo("XB", nombres=["Ciudad B1"])], alcance="cualquiera")
-        terminos_05 = ("analista-de-datos", "power-bi", "cientifico-de-datos")
-        self.assertEqual(self.busquedas(bloque_04, bloque_05),
-                         [(t, "remoto") for t in terminos_05]
-                         + [(t, l) for t in terminos_05 for l in ("ciudad-a1", "municipio-a2")])
-
-    def test_un_grupo_de_division_completa_busca_en_cada_division_y_uno_de_pais_completo_en_todo_el_pais(self):
-        self.assertEqual(self.busquedas(preferencias([grupo("XA", ["Estado A", "Estado A2"])])),
-                         [("analista-de-datos", "estado-a"), ("analista-de-datos", "estado-a2")])
-        self.assertEqual(self.busquedas(preferencias([grupo("XA")])), [("analista-de-datos", None)])
-
-    def test_sin_remoto_en_04_no_se_pide_ningun_listado_remoto(self):
-        casos = {"ninguno": preferencias([grupo("XA", nombres=["Ciudad A1"])]),
-                 "otros países": preferencias([grupo("XA", nombres=["Ciudad A1"])], alcance="paises",
-                                              paises_remoto=["XB"])}
-        for caso, bloque in casos.items():
-            with self.subTest(caso):
-                self.assertEqual(self.busquedas(bloque), [("analista-de-datos", "ciudad-a1")])
-
-    def test_con_sin_remotas_no_se_pide_el_listado_remoto(self):
-        occ = OccFalso([])
-        salida, errores = self.buscar_bolsa(preferencias([grupo("XA", nombres=["Ciudad A1"])], alcance="cualquiera"),
-                                            occ, self.TERMINOS, "--sin-remotas")
-        self.assertEqual([(t, l) for t, l, _ in occ.listados], [("analista-de-datos", "ciudad-a1")])
-        self.assertEqual(salida["bolsas"][0]["remotas_revision"], "Omitida (--sin-remotas)")
-
-    def test_solo_remoto_en_el_pais_de_la_bolsa_busca_solo_el_listado_remoto(self):
-        bloque = preferencias([], alcance="paises", paises_remoto=["XA"])
-        self.assertEqual(self.busquedas(bloque), [("analista-de-datos", "remoto")])
-
-    def test_si_04_no_busca_nada_en_el_pais_de_la_bolsa_la_bolsa_es_un_fallo(self):
-        occ = OccFalso([])
-        salida, errores = self.buscar_bolsa(preferencias([grupo("XB", nombres=["Ciudad B1"])]), occ, self.TERMINOS,
-                                            codigo_esperado=1)
-        self.assertIn("XA", salida["bolsas"][0]["error"])
-        self.assertEqual(occ.pedidas, [])
-
-    def test_una_vacante_que_aparece_con_varios_terminos_o_lugares_cuenta_una_vez(self):
-        bloque_04 = preferencias([grupo("XA", ["Estado A"], ["Ciudad A1", "Ciudad A2"])], alcance="cualquiera")
-        bloque_05 = terminos(ROL_01=(["analista de datos", "power bi"], []))
-        todas = [("analista-de-datos", "remoto"), ("analista-de-datos", "ciudad-a1"), ("power-bi", "ciudad-a2")]
-        occ = OccFalso([
-            # La remota de la región también sale en los listados por lugar: la dice el filtro remoto
-            anuncio_occ("101", "Ciudad A1, Estado A", *todas),
-            anuncio_occ("102", "Ciudad A2, Estado A", ("power-bi", "ciudad-a2"), ("analista-de-datos", "ciudad-a1")),
-            anuncio_occ("103", "Ciudad Z, Estado Z", ("analista-de-datos", "remoto"), ("power-bi", "remoto")),
-            anuncio_occ("104", "Ciudad Y, Estado Y", ("power-bi", "ciudad-a2"))])
-        salida, errores = self.buscar_bolsa(bloque_04, occ, bloque_05)
-        r = salida["bolsas"][0]
-        self.assertEqual((r["total_reportado"], r["unicos"], r["completa"]), (4, 4, True))
-        modalidades = {v["job_id"]: v["modalidad_literal"] for v in r["vacantes"] + r["remotas_fuera_de_region"]}
-        self.assertEqual(modalidades, {"101": "Remoto (filtro tipo-home-office-remoto de OCC)", "102": None,
-                                       "103": "Remoto (filtro tipo-home-office-remoto de OCC)"})
-        self.assertEqual([v["job_id"] for v in r["remotas_fuera_de_region"]], ["103"])
-        self.assertEqual(r["fuera_de_region"], ["Ciudad Y, Estado Y"])
-        self.assertIn("[OK] BOL-01: 4/4 únicos; 2 en la región; remotas fuera de la región: 1", errores)
-
-    def test_con_el_bloque_de_05_vacio_o_sin_llenar_falla_solo_la_bolsa_y_las_empresas_se_buscan_igual(self):
-        en_xa = {"id": "R-1", "pais": "País A", "ubicaciones": ["Ciudad A1, País A"]}
-        casos = {"vacío": {}, "sin términos": terminos(ROL_01=([], ["analista de datos"])),
-                 "sin sección": "sin sección", "sin 05": None}
-        for caso, bloque_05 in casos.items():
-            with self.subTest(caso):
-                (self.dir / "05_MAPA_HABILIDADES_Y_ROLES.md").unlink(missing_ok=True)
-                occ = OccFalso([])
-                if bloque_05 == "sin sección":
-                    self.escribir(modulo_05_texto="# 05\n\n## HAB-ROLES\n\n- Familias.\n")
-                    bloque_05 = None
-                salida, errores = self.buscar_bolsa(self.EN_A1, occ, bloque_05,
-                                                    empresas={"EMP-ACME": WorkdayFalso([en_xa])}, codigo_esperado=1)
-                self.assertEqual(occ.pedidas, [])
-                self.assertIn("05_MAPA_HABILIDADES_Y_ROLES.md", salida["bolsas"][0]["error"])
-                self.assertIn("[FALLO] BOL-01: ", errores)
-                if caso != "sin 05":
-                    self.assertIn("HAB-TERMINOS", salida["bolsas"][0]["error"])
-                    self.assertIn("/configurar", salida["bolsas"][0]["error"])
-                self.assertIn("[OK] EMP-ACME: 1/1 únicos", errores)
-                self.assertEqual([v["job_id"] for v in salida["empresas"][0]["vacantes"]], ["R-1"])
-
-    def test_un_bloque_de_05_mal_formado_falla_solo_la_bolsa_con_un_mensaje_claro(self):
-        casos = {"JSON inválido": '{"ROL-01": {},}', "lista": '["analista de datos"]',
-                 "sin titulos": '{"ROL-01": {"terminos": ["analista"]}}',
-                 "clave que no es ROL": '{"Analistas": {"terminos": ["analista"], "titulos": []}}'}
-        for caso, texto in casos.items():
-            with self.subTest(caso):
-                salida, errores = self.buscar_bolsa(self.EN_A1, OccFalso([]), texto, codigo_esperado=1)
-                self.assertIn("HAB-TERMINOS", salida["bolsas"][0]["error"])
-
-    def test_los_ids_eligen_empresas_y_bolsas_y_sin_ellos_se_recorren_los_dos_catalogos(self):
-        en_xa = {"id": "R-1", "pais": "País A", "ubicaciones": ["Ciudad A1, País A"]}
-        for argumentos, empresas, bolsas in (((), ["EMP-ACME"], ["BOL-01"]), (("bol-01",), [], ["BOL-01"]),
-                                             (("EMP-ACME",), ["EMP-ACME"], [])):
-            with self.subTest(argumentos):
-                salida, _ = self.buscar_bolsa(self.EN_A1, OccFalso([]), self.TERMINOS, *argumentos,
-                                              empresas={"EMP-ACME": WorkdayFalso([en_xa])})
-                self.assertEqual([r["empresa_id"] for r in salida["empresas"]], empresas)
-                self.assertEqual([r["bolsa_id"] for r in salida["bolsas"]], bolsas)
-
-    def test_un_id_desconocido_falla_y_nombra_las_empresas_y_las_bolsas_que_hay(self):
-        self.escribir(modulo_04(self.EN_A1),
-                      modulo_06({"EMP-ACME": ficha("EMP-ACME", {"plataforma": "workday", "portal": "https://x"})},
-                                {"BOL-01": self.BOLSA}), modulo_05(self.TERMINOS))
-        r = self.correr("BOL-02")
-        self.assertEqual(r.returncode, 2, r.stderr)
-        self.assertEqual(r.stdout, "")
-        for texto in ("BOL-02", "EMP-ACME", "BOL-01"):
-            self.assertIn(texto, r.stderr)
-
-    def test_una_ficha_de_bolsa_sin_configuracion_usable_sale_como_fallo(self):
-        casos = {"sin adaptador": {"pais": "XA"}, "adaptador desconocido": {"adaptador": "otra", "pais": "XA"},
-                 "país inválido": {"adaptador": "occ", "pais": "País A"}, "sin ficha": None}
-        for caso, conf in casos.items():
-            with self.subTest(caso):
-                bolsas = {"BOL-01": "" if conf is None else ficha_bolsa("BOL-01", conf)}
-                salida, errores = self.buscar_bolsa(self.EN_A1, OccFalso([]), self.TERMINOS, bolsas=bolsas,
-                                                    codigo_esperado=1)
-                self.assertIn("[FALLO] BOL-01: ", errores)
-                self.assertIn("06", salida["bolsas"][0]["error"])
-
-    def test_si_la_primera_pagina_llena_el_total_con_las_fijas_sigue_a_la_siguiente(self):
-        # 2 fijas + 3 de la consulta en la página 1 suman el total de 5: sin la página 2 no se distinguen las fijas
-        consulta = ("analista-de-datos", "ciudad-a1")
-        fijas = [anuncio_occ(f"9{i}", "Ciudad Z, Estado Z", titulo="Recomendada") for i in range(2)]
-        occ = OccFalso([anuncio_occ(str(100 + i), "Ciudad A1, Estado A", consulta) for i in range(5)], fijas=fijas,
-                       por_pagina=3)
-        salida, errores = self.buscar_bolsa(self.EN_A1, occ, self.TERMINOS)
-        r = salida["bolsas"][0]
-        self.assertEqual((r["total_reportado"], r["unicos"], r["completa"]), (5, 5, True))
-        self.assertEqual(sorted(v["job_id"] for v in r["vacantes"]), [str(100 + i) for i in range(5)])
-        self.assertEqual(r["fuera_de_region"], [])
-
-    def test_una_vacante_que_trae_el_filtro_remoto_de_otro_termino_sale_remota(self):
-        bloque_04 = preferencias([grupo("XA", ["Estado A"], ["Ciudad A1"])], alcance="cualquiera")
-        bloque_05 = terminos(ROL_01=(["analista de datos", "power bi"], []))
-        occ = OccFalso([anuncio_occ("101", "Ciudad A1, Estado A", ("analista-de-datos", "ciudad-a1"),
-                                    ("power-bi", "remoto"))])
-        salida, _ = self.buscar_bolsa(bloque_04, occ, bloque_05)
-        v = salida["bolsas"][0]["vacantes"][0]
-        self.assertEqual(v["modalidad_literal"], "Remoto (filtro tipo-home-office-remoto de OCC)")
-
-
-class FiltroPorTitulo(ConOccFalso):
-    EN_A1 = preferencias([grupo("XA", ["Estado A"], ["Ciudad A1"])])
-    TERMINOS = terminos(ROL_01=(["analista de datos"], ["analista de datos", "analista bi"]),
-                        ROL_02=(["power bi"], ["desarrollador power bi"]))
-
-    def test_cada_vacante_se_clasifica_por_su_titulo_y_el_ruido_solo_se_cuenta(self):
-        consulta = ("analista-de-datos", "ciudad-a1")
-        titulos = {"101": "Analista de Datos Sr.", "102": "Desarrollador Power BI / Analista BI",
-                   # Todas las palabras significativas del término, en otro orden o sin «de»: dudosas
-                   "103": "Analista de Estrategia y Datos", "104": "Analista Comercial (Datos)",
-                   # Le falta «datos»: ruido
-                   "105": "Analista contable", "106": "Ejecutivo de ventas"}
-        occ = OccFalso([anuncio_occ(j, "Ciudad A1, Estado A", consulta, titulo=t) for j, t in titulos.items()])
-        salida, errores = self.buscar_bolsa(self.EN_A1, occ, self.TERMINOS)
-        r = salida["bolsas"][0]
-        self.assertEqual({v["job_id"]: (v["clasificacion_titulo"], v["familias_rol"]) for v in r["vacantes"]},
-                         {"101": ("encaja", ["ROL-01"]), "102": ("encaja", ["ROL-01", "ROL-02"]),
-                          "103": ("dudosa", []), "104": ("dudosa", [])})
-        self.assertEqual([v["job_id"] for v in r["vacantes"]], ["101", "102", "103", "104"])
-        # El ruido cuenta en la cobertura, pero no se entrega ni deja su ubicación
-        self.assertEqual((r["total_reportado"], r["unicos"], r["completa"]), (6, 6, True))
-        self.assertEqual((r["remotas_fuera_de_region"], r["fuera_de_region"]), ([], []))
-        self.assertEqual(r["clasificacion_titulos"], {"encajan": 2, "dudosas": 2, "ruido": 2})
-        self.assertIn("[OK] BOL-01: 6/6 únicos; 4 en la región; remotas fuera de la región: 0 (No aplica: 04 no "
-                      "acepta remoto); títulos: 2 encajan, 2 dudosas, 2 ruido", errores)
-        lineas = [linea for linea in errores.splitlines() if "revisar título" in linea]
-        self.assertEqual(len(lineas), 2, errores)
-        self.assertIn("revisar título: 103 «Analista de Estrategia y Datos»", lineas[0])
-        self.assertIn("«analista de datos»", lineas[0])
-        self.assertIn("revisar título: 104 «Analista Comercial (Datos)»", lineas[1])
-        for ruido in ("105", "106"):
-            self.assertNotIn(ruido, errores)
-
-    def test_el_rendimiento_por_termino_cuadra_con_lo_listado(self):
-        bloque_04 = preferencias([grupo("XA", ["Estado A"], ["Ciudad A1"])], alcance="cualquiera")
-        bloque_05 = terminos(ROL_01=(["Analista de datos", "analista  de  datos"], ["analista de datos"]),
-                             ROL_02=(["power bi"], ["power bi"]))
-        analista, power = ("analista-de-datos", "ciudad-a1"), ("power-bi", "ciudad-a1")
-        occ = OccFalso([
-            # Repetida entre los dos términos, encaja solo con ROL-01: cuenta en el rendimiento de los dos
-            anuncio_occ("101", "Ciudad A1, Estado A", analista, power),
-            anuncio_occ("102", "Ciudad A1, Estado A", analista, titulo="Analista de Estrategia y Datos"),
-            # Encaja, pero fuera de la región: no es candidata
-            anuncio_occ("103", "Ciudad Y, Estado Y", analista),
-            anuncio_occ("104", "Ciudad A1, Estado A", power, titulo="Recepcionista"),
-            # Remota fuera de la región, en el alcance: candidata
-            anuncio_occ("105", "Ciudad Z, Estado Z", ("power-bi", "remoto"), titulo="Consultor Power BI"),
-            # Dudosa fuera de la región: ni candidata ni línea «revisar título»
-            anuncio_occ("106", "Ciudad Y, Estado Y", power, titulo="Especialista BI Power Platform")])
-        salida, errores = self.buscar_bolsa(bloque_04, occ, bloque_05)
-        r = salida["bolsas"][0]
-        self.assertEqual(r["terminos"], ["Analista de datos", "power bi"])
-        self.assertEqual(r["rendimiento"], {
-            "Analista de datos": {"traidas": 3, "encajan": 2, "dudosas": 1, "candidatas": 2},
-            "power bi": {"traidas": 4, "encajan": 2, "dudosas": 1, "candidatas": 2}})
-        self.assertEqual(r["unicos"], 6)
-        self.assertEqual(r["clasificacion_titulos"], {"encajan": 3, "dudosas": 2, "ruido": 1})
-        candidatas = sorted(v["job_id"] for v in r["vacantes"] + r["remotas_fuera_de_region"])
-        self.assertEqual(candidatas, ["101", "102", "105"])
-        self.assertEqual(sorted(r["fuera_de_region"]), ["Ciudad Y, Estado Y"])
-        self.assertIn("títulos: 3 encajan, 2 dudosas, 1 ruido", errores)
-        self.assertIn("revisar título: 102 ", errores)
-        self.assertNotIn("106", errores)
-
-    def test_una_bolsa_sin_vacantes_reporta_cada_termino_en_cero(self):
-        salida, errores = self.buscar_bolsa(self.EN_A1, OccFalso([]), self.TERMINOS)
-        r = salida["bolsas"][0]
-        cero = {"traidas": 0, "encajan": 0, "dudosas": 0, "candidatas": 0}
-        self.assertEqual(r["rendimiento"], {"analista de datos": cero, "power bi": cero})
-        self.assertIn("títulos: 0 encajan, 0 dudosas, 0 ruido", errores)
-
-
-class DetalleHastaLaSenal(ConOccFalso):
-    EN_A1 = preferencias([grupo("XA", ["Estado A"], ["Ciudad A1"])])
-    TERMINOS = terminos(ROL_01=(["analista de datos"], ["analista de datos"]))
-    CONSULTA = ("analista-de-datos", "ciudad-a1")
-
-    def anuncio(self, jid, **campos):
-        return anuncio_occ(jid, "Ciudad A1, Estado A", self.CONSULTA, **campos)
-
-    def detalle_url(self, jid):
-        return f"{OccFalso.SITIO}/empleo/oferta/{jid}"
-
-    def test_el_detalle_de_la_candidata_da_descripcion_fecha_empresa_ubicacion_y_sueldo(self):
-        occ = OccFalso([
-            self.anuncio("101", empresa="Empresa Uno", publicada="2026-11-18", localidad="Ciudad A1",
-                         sueldo_detalle={"Currency": "XTS", "Value": {"MinValue": 20000, "MaxValue": 25000,
-                                                                       "UnitText": "MONTH"}}),
-            # Ruido y una que encaja fuera de la región: no son candidatas y no se pide su detalle
-            self.anuncio("102", titulo="Ejecutivo de ventas"),
-            anuncio_occ("103", "Ciudad Y, Estado Y", self.CONSULTA)])
-        salida, errores = self.buscar_bolsa(self.EN_A1, occ, self.TERMINOS)
-        r = salida["bolsas"][0]
-        self.assertEqual(occ.detalles, ["101"])
-        v = r["vacantes"][0]
-        self.assertEqual({k: v[k] for k in ("titulo", "fecha_publicacion", "empresa_literal", "ubicacion_detalle",
-                                            "sueldo_detalle", "tipo_empleo", "url_oficial", "estado_vigencia",
-                                            "estado_detalle")},
-                         {"titulo": "Analista de datos", "fecha_publicacion": "2026-11-18",
-                          "empresa_literal": "Empresa Uno",
-                          "ubicacion_detalle": {"localidad": "Ciudad A1", "division": "Estado A", "pais": "XA"},
-                          "sueldo_detalle": "20,000 - 25,000 XTS (MONTH)", "tipo_empleo": "Tiempo completo",
-                          "url_oficial": self.detalle_url("101"), "estado_vigencia": "Confirmada abierta",
-                          "estado_detalle": "leido"})
-        self.assertEqual(v["descripcion"], "Requisitos:\n- SQL\n- Python")
-        self.assertIn("detalle leído", v["motivo"])
-        # ValidThrough no es vigencia: no llega a la salida
-        self.assertNotIn("2027-01-19", json.dumps(salida))
-        self.assertEqual(r["detalle"], {"candidatas": 1, "anteriores": 0, "pedidos": 1, "leidos": 1, "bloqueo": None,
-                                        "freno": None})
-        self.assertIn("[OK] BOL-01: ", errores)
-
-    def test_un_sueldo_0_0_en_el_detalle_es_no_publicado(self):
-        occ = OccFalso([self.anuncio("101")])
-        salida, _ = self.buscar_bolsa(self.EN_A1, occ, self.TERMINOS)
-        self.assertEqual(salida["bolsas"][0]["vacantes"][0]["sueldo_detalle"], "No publicado")
-
-    def test_primero_las_que_encajan_y_despues_las_dudosas_cada_grupo_de_la_mas_nueva_a_la_mas_vieja(self):
-        dudosa = "Analista de Estrategia y Datos"
-        occ = OccFalso([self.anuncio("201", titulo=dudosa, cuando="Hoy"),
-                        self.anuncio("202", cuando="Hace 2 semanas"),
-                        self.anuncio("203", cuando="Ayer"),
-                        self.anuncio("204", titulo=dudosa, cuando="Hace 3 días"),
-                        self.anuncio("205", cuando="Hace 1 mes"),
-                        self.anuncio("206", cuando="Hace 5 horas")])
-        salida, _ = self.buscar_bolsa(self.EN_A1, occ, self.TERMINOS)
-        self.assertEqual(occ.detalles, ["206", "203", "202", "205", "201", "204"])
-        # Con su pausa antes de cada petición: 2 páginas del listado y 6 detalles
-        self.assertEqual(self.esperas, [2] * 8)
-        self.assertEqual(salida["bolsas"][0]["detalle"]["leidos"], 6)
-
-    def test_un_404_de_detalle_deja_la_vacante_no_verificable_y_sigue(self):
-        occ = OccFalso([self.anuncio("301", cuando="Hoy", detalle="404"), self.anuncio("302", cuando="Ayer")])
-        salida, errores = self.buscar_bolsa(self.EN_A1, occ, self.TERMINOS)
-        r = salida["bolsas"][0]
-        self.assertEqual(occ.detalles, ["301", "302"])
-        vacantes = {v["job_id"]: v for v in r["vacantes"]}
-        self.assertEqual(vacantes["301"]["estado_vigencia"], "No verificable")
-        self.assertIn("404", vacantes["301"]["motivo"])
-        self.assertEqual(vacantes["301"]["estado_detalle"], "no verificable")
-        self.assertEqual(vacantes["302"]["estado_detalle"], "leido")
-        self.assertEqual(r["detalle"], {"candidatas": 2, "anteriores": 0, "pedidos": 2, "leidos": 1, "bloqueo": None,
-                                        "freno": None})
-        self.assertIn("revisar vigencia: 301 ", errores)
-        self.assertNotIn("[FALLO]", errores)
-
-    def test_un_detalle_con_otro_id_o_sin_jobposting_no_detiene_la_bolsa(self):
-        occ = OccFalso([self.anuncio("401", cuando="Hoy", id_detalle="499"),
-                        self.anuncio("402", cuando="Ayer", detalle="sin jobposting"),
-                        self.anuncio("403", cuando="Hace 2 días")])
-        salida, errores = self.buscar_bolsa(self.EN_A1, occ, self.TERMINOS)
-        r = salida["bolsas"][0]
-        self.assertEqual(occ.detalles, ["401", "402", "403"])
-        vacantes = {v["job_id"]: v for v in r["vacantes"]}
-        self.assertEqual((vacantes["401"]["estado_vigencia"], vacantes["401"]["estado_detalle"]),
-                         ("No verificable", "no verificable"))
-        self.assertIn("devolvió otro ID", vacantes["401"]["motivo"])
-        self.assertEqual((vacantes["402"]["estado_vigencia"], vacantes["402"]["estado_detalle"]),
-                         ("Confirmada abierta", "pendiente"))
-        self.assertIn("revisar: 402 ", errores)
-        self.assertEqual(vacantes["403"]["estado_detalle"], "leido")
-        self.assertEqual(r["detalle"]["bloqueo"], None)
-
-    def test_scraping_abuse_en_la_segunda_peticion_detiene_la_bolsa_sin_pedir_la_tercera(self):
-        occ = OccFalso([self.anuncio("501", cuando="Hoy"), self.anuncio("502", cuando="Ayer", detalle="abuso"),
-                        self.anuncio("503", cuando="Hace 2 días")])
-        salida, errores = self.buscar_bolsa(self.EN_A1, occ, self.TERMINOS, codigo_esperado=1)
-        r = salida["bolsas"][0]
-        self.assertEqual(occ.detalles, ["501", "502"])
-        # Sin reintento: la petición bloqueada es la última que recibe OCC
-        self.assertEqual(occ.pedidas[-1], self.detalle_url("502"))
-        self.assertEqual(occ.pedidas.count(self.detalle_url("502")), 1)
-        # Lo listado y lo leído se entregan
-        self.assertEqual({v["job_id"]: v["estado_detalle"] for v in r["vacantes"]},
-                         {"501": "leido", "502": "pendiente", "503": "pendiente"})
-        self.assertEqual((r["unicos"], r["total_reportado"]), (3, 3))
-        self.assertEqual(r["detalle"], {"candidatas": 3, "anteriores": 0, "pedidos": 2, "leidos": 1, "freno": None,
-                                        "bloqueo": {"en": "detalle", "peticion": 2, "tipo": "scraping abuse, HTTP 403",
-                                                    "url": self.detalle_url("502")}})
-        fallo = next(linea for linea in errores.splitlines() if linea.startswith("[FALLO] BOL-01: "))
-        for texto in ("señal anti-bot", "scraping abuse", "en el detalle", "1 de 3 detalles", "no se reintenta"):
-            self.assertIn(texto, fallo)
-        self.assertNotIn("Code local", fallo)
-        self.assertIn("3/3 únicos", errores)
-
-    def test_un_reto_en_el_detalle_tambien_es_la_senal_con_200_o_con_403(self):
-        for modo, tipo in (("reto", "reto de Cloudflare, HTTP 200"), ("reto 403", "reto de Cloudflare, HTTP 403")):
-            with self.subTest(modo):
-                occ = OccFalso([self.anuncio("601", cuando="Hoy", detalle=modo), self.anuncio("602", cuando="Ayer")])
-                salida, errores = self.buscar_bolsa(self.EN_A1, occ, self.TERMINOS, codigo_esperado=1)
-                r = salida["bolsas"][0]
-                self.assertEqual(occ.detalles, ["601"])
-                self.assertEqual(r["detalle"]["bloqueo"], {"en": "detalle", "peticion": 1, "tipo": tipo,
-                                                           "url": self.detalle_url("601")})
-                self.assertIn("0 de 2 detalles", r["error"])
-
-    def test_un_403_sin_senal_en_el_cuerpo_tambien_detiene_la_bolsa(self):
-        occ = OccFalso([self.anuncio("651", cuando="Hoy", detalle="403"), self.anuncio("652", cuando="Ayer")])
-        salida, _ = self.buscar_bolsa(self.EN_A1, occ, self.TERMINOS, codigo_esperado=1)
-        self.assertEqual(occ.detalles, ["651"])
-        self.assertEqual(salida["bolsas"][0]["detalle"]["bloqueo"]["tipo"],
-                         "sin señal reconocible en el cuerpo, HTTP 403")
-
-    def test_la_senal_en_el_robots_txt_es_un_bloqueo_en_el_listado(self):
-        occ = OccFalso([self.anuncio("661")], robots=None)
-        salida, errores = self.buscar_bolsa(self.EN_A1, occ, self.TERMINOS, codigo_esperado=1, nube=True)
-        r = salida["bolsas"][0]
-        self.assertEqual(occ.pedidas, [OccFalso.SITIO + "/robots.txt"])
-        self.assertEqual(r["detalle"]["bloqueo"]["en"], "listado")
-        self.assertEqual(r["detalle"]["bloqueo"]["peticion"], 1)
-        fallo = next(linea for linea in errores.splitlines() if linea.startswith("[FALLO] BOL-01: "))
-        self.assertIn("en el listado", fallo)
-        self.assertIn("busca esta bolsa en Code local", fallo)
-
-    def test_un_reto_en_el_listado_entrega_lo_listado_y_no_pide_detalles(self):
-        bloque_05 = terminos(ROL_01=(["analista de datos", "power bi"], ["analista de datos"]))
-        occ = OccFalso([self.anuncio("701")], reto={"power-bi"})
-        salida, errores = self.buscar_bolsa(self.EN_A1, occ, bloque_05, codigo_esperado=1)
-        r = salida["bolsas"][0]
-        self.assertEqual(occ.detalles, [])
-        self.assertEqual(occ.listados[-1], ("power-bi", "ciudad-a1", 1))
-        self.assertEqual([v["job_id"] for v in r["vacantes"]], ["701"])
-        self.assertEqual(r["vacantes"][0]["estado_detalle"], "pendiente")
-        self.assertFalse(r["completa"])
-        self.assertEqual(r["detalle"]["bloqueo"]["en"], "listado")
-        self.assertEqual(r["detalle"]["bloqueo"]["tipo"], "reto de Cloudflare, HTTP 200")
-        self.assertEqual((r["detalle"]["pedidos"], r["detalle"]["leidos"]), (0, 0))
-        fallo = next(linea for linea in errores.splitlines() if linea.startswith("[FALLO] BOL-01: "))
-        self.assertIn("en el listado", fallo)
-        self.assertIn("0 de 1 detalles", fallo)
-
-    def test_un_reto_en_la_segunda_pagina_entrega_la_primera_ya_leida(self):
-        # La prueba real (ticket 09): robots.txt y la página 1 pasaron, la página 2 del listado remoto dio el reto
-        remoto_xa = preferencias([grupo("XA", ["Estado A"], ["Ciudad A1"])], alcance="cualquiera")
-        occ = OccFalso([anuncio_occ(str(700 + i), "Ciudad A1, Estado A", ("analista-de-datos", "remoto"))
-                        for i in range(25)], reto_desde_pagina=2)
-        salida, errores = self.buscar_bolsa(remoto_xa, occ, self.TERMINOS, codigo_esperado=1)
-        r = salida["bolsas"][0]
-        self.assertEqual(occ.listados, [("analista-de-datos", "remoto", 1), ("analista-de-datos", "remoto", 2)])
-        self.assertEqual(occ.detalles, [])
-        entregadas = [v["job_id"] for v in r["vacantes"] + r["remotas_fuera_de_region"]]
-        self.assertEqual(sorted(entregadas), [str(700 + i) for i in range(20)])
-        self.assertEqual((r["unicos"], r["total_reportado"], r["completa"]), (20, 25, False))
-        self.assertEqual(r["rendimiento"]["analista de datos"]["traidas"], 20)
-        self.assertEqual(r["detalle"]["bloqueo"], {"en": "listado", "peticion": 3, "tipo": "reto de Cloudflare, HTTP 403",
-                                                   "url": occ.pedidas[-1]})
-        self.assertIn("«analista-de-datos»: 20 únicos de 25 (cortado", r["remotas_revision"])
-        self.assertIn("20/25 únicos", errores)
-
-    def test_un_bloqueo_antes_del_listado_remoto_no_deja_su_revision_a_medias(self):
-        remoto_xa = preferencias([grupo("XA", ["Estado A"], ["Ciudad A1"])], alcance="cualquiera")
-        occ = OccFalso([self.anuncio("751")], robots=None)
-        salida, _ = self.buscar_bolsa(remoto_xa, occ, self.TERMINOS, codigo_esperado=1)
-        revision = salida["bolsas"][0]["remotas_revision"]
-        self.assertFalse(revision.rstrip().endswith(","), revision)
-        self.assertIn("sin revisar", revision)
-
-    def test_las_empresas_se_buscan_igual_con_la_bolsa_bloqueada(self):
-        en_xa = {"id": "R-1", "pais": "País A", "ubicaciones": ["Ciudad A1, País A"]}
-        occ = OccFalso([self.anuncio("801", detalle="abuso")])
-        salida, errores = self.buscar_bolsa(self.EN_A1, occ, self.TERMINOS, codigo_esperado=1,
-                                            empresas={"EMP-ACME": WorkdayFalso([en_xa])})
-        self.assertIn("[FALLO] BOL-01: ", errores)
-        self.assertIn("[OK] EMP-ACME: 1/1 únicos", errores)
-        self.assertEqual([v["job_id"] for v in salida["empresas"][0]["vacantes"]], ["R-1"])
-        self.assertEqual([v["job_id"] for v in salida["bolsas"][0]["vacantes"]], ["801"])
-
-    def test_en_code_en_la_nube_el_bloqueo_manda_a_buscar_la_bolsa_en_code_local(self):
-        occ = OccFalso([self.anuncio("901", detalle="abuso")])
-        salida, errores = self.buscar_bolsa(self.EN_A1, occ, self.TERMINOS, codigo_esperado=1, nube=True)
-        fallo = next(linea for linea in errores.splitlines() if linea.startswith("[FALLO] BOL-01: "))
-        self.assertIn("busca esta bolsa en Code local", fallo)
-        self.assertEqual(occ.detalles, ["901"])
-
-    def test_nunca_envia_cookies_ni_credenciales_a_la_bolsa(self):
-        occ = OccFalso([self.anuncio("1001"), self.anuncio("1002", detalle="404")])
-        self.buscar_bolsa(self.EN_A1, occ, self.TERMINOS)
-        self.assertGreater(len(occ.cabeceras), 3)
-        for cabeceras in occ.cabeceras:
-            self.assertFalse({"cookie", "authorization", "proxy-authorization"} & set(cabeceras), cabeceras)
-
-
 def estado_de_bolsas(copia, **bolsas):
     """El JSON de estado que da `registros.py estado-bolsas` para la copia: {BOL_ID: (con detalle o evaluación,
-    pendientes, bloqueos seguidos)}."""
-    return {"formato": "estado-bolsas", "version": 1, "copia": os.path.realpath(copia),
+    pendientes)}."""
+    return {"formato": "estado-bolsas", "version": 2, "copia": os.path.realpath(copia),
             "generado": "2026-11-22 10:00",
-            "bolsas": {bid.replace("_", "-"): {"con_detalle_o_evaluacion": list(con), "pendientes": list(pendientes),
-                                               "bloqueos_seguidos": bloqueos}
-                       for bid, (con, pendientes, bloqueos) in bolsas.items()}}
-
-
-class ReanudacionYFreno(ConOccFalso):
-    """--estado: el detalle se retoma con las que siguen sin él, y el freno tras dos bloqueos seguidos (ADR 0010)."""
-
-    EN_A1 = DetalleHastaLaSenal.EN_A1
-    TERMINOS = DetalleHastaLaSenal.TERMINOS
-    anuncio = DetalleHastaLaSenal.anuncio
-    CONSULTA = DetalleHastaLaSenal.CONSULTA
-
-    def anuncios(self):
-        return [self.anuncio("101", cuando="Hoy"), self.anuncio("102", cuando="Ayer"),
-                self.anuncio("103", cuando="Hace 2 días"), self.anuncio("104", titulo="Ejecutivo de ventas")]
-
-    def con_estado(self, **bolsas):
-        ruta = self.dir / "estado.json"
-        ruta.write_text(json.dumps(estado_de_bolsas(self.dir, **bolsas), ensure_ascii=False), encoding="utf-8")
-        return ruta
-
-    def test_con_estado_solo_pide_el_detalle_de_las_que_siguen_sin_el(self):
-        occ = OccFalso(self.anuncios())
-        estado = self.con_estado(BOL_01=(["101", "999"], ["102", "103"], 0))
-        salida, errores = self.buscar_bolsa(self.EN_A1, occ, self.TERMINOS, "--estado", str(estado))
-        r = salida["bolsas"][0]
-        self.assertEqual(occ.detalles, ["102", "103"])
-        vacantes = {v["job_id"]: v for v in r["vacantes"]}
-        # La que ya tiene detalle se entrega con lo de su tarjeta, sin pedirlo
-        self.assertEqual(vacantes["101"]["estado_detalle"], "anterior")
-        self.assertIn("búsqueda anterior", vacantes["101"]["motivo"])
-        self.assertIsNone(vacantes["101"]["descripcion"])
-        self.assertEqual(r["detalle"], {"candidatas": 2, "anteriores": 1, "pedidos": 2, "leidos": 2, "bloqueo": None,
-                                        "freno": None})
-        # El rendimiento sigue contando lo listado
-        self.assertEqual(r["rendimiento"]["analista de datos"]["candidatas"], 3)
-        self.assertIn("detalle: 2 leídos de 2 candidatas (1 con detalle o evaluación de búsquedas anteriores)",
-                      errores)
-        self.assertNotIn("revisar vigencia: 101", errores)
-
-    def test_sin_estado_pide_el_de_todas_las_candidatas(self):
-        occ = OccFalso(self.anuncios())
-        salida, _ = self.buscar_bolsa(self.EN_A1, occ, self.TERMINOS)
-        self.assertEqual(occ.detalles, ["101", "102", "103"])
-        self.assertEqual(salida["bolsas"][0]["detalle"]["anteriores"], 0)
-
-    def test_con_dos_bloqueos_seguidos_no_pide_detalles_pero_lee_el_listado(self):
-        occ = OccFalso(self.anuncios())
-        estado = self.con_estado(BOL_01=(["101"], ["102", "103"], 2))
-        salida, errores = self.buscar_bolsa(self.EN_A1, occ, self.TERMINOS, "--estado", str(estado))
-        r = salida["bolsas"][0]
-        self.assertEqual(occ.detalles, [])
-        self.assertEqual(occ.listados, [("analista-de-datos", "ciudad-a1", 1), ("analista-de-datos", "ciudad-a1", 2)])
-        self.assertEqual((r["unicos"], r["total_reportado"]), (4, 4))
-        self.assertEqual({v["job_id"]: v["estado_detalle"] for v in r["vacantes"]},
-                         {"101": "anterior", "102": "pendiente", "103": "pendiente"})
-        self.assertEqual((r["detalle"]["pedidos"], r["detalle"]["candidatas"]), (0, 2))
-        self.assertIn("2 búsquedas seguidas", r["detalle"]["freno"])
-        self.assertNotIn("error", r)
-        linea = next(linea for linea in errores.splitlines() if linea.startswith("[OK] BOL-01: "))
-        for texto in ("freno activo", "ninguno pedido de 2 pendientes", "2 búsquedas seguidas", "--sin-freno"):
-            self.assertIn(texto, linea)
-
-    def test_con_un_bloqueo_o_con_sin_freno_si_pide_los_pendientes(self):
-        for bloqueos, argumentos in ((1, ()), (3, ("--sin-freno",))):
-            with self.subTest(bloqueos=bloqueos):
-                occ = OccFalso(self.anuncios())
-                estado = self.con_estado(BOL_01=(["101"], ["102", "103"], bloqueos))
-                salida, errores = self.buscar_bolsa(self.EN_A1, occ, self.TERMINOS, "--estado", str(estado),
-                                                    *argumentos)
-                self.assertEqual(occ.detalles, ["102", "103"])
-                self.assertIsNone(salida["bolsas"][0]["detalle"]["freno"])
-                self.assertNotIn("freno activo", errores)
-
-    def test_una_bolsa_que_el_estado_no_trae_pide_todas_sus_candidatas(self):
-        occ = OccFalso(self.anuncios())
-        estado = self.con_estado(BOL_02=(["101"], [], 2))
-        salida, _ = self.buscar_bolsa(self.EN_A1, occ, self.TERMINOS, "--estado", str(estado))
-        self.assertEqual(occ.detalles, ["101", "102", "103"])
-
-    def test_un_estado_mal_formado_de_otra_copia_o_que_falta_falla_sin_buscar(self):
-        self.escribir(modulo_04(self.EN_A1), modulo_06({}, {"BOL-01": self.BOLSA}), modulo_05(self.TERMINOS))
-        bueno = estado_de_bolsas(self.dir, BOL_01=(["101"], [], 0))
-        otra = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, otra)
-        casos = {
-            "no es JSON": ("{", "no es JSON válido"),
-            "otro formato": ({"bolsas": {}}, "registros.py estado-bolsas"),
-            "otra versión": (bueno | {"version": 2}, "versión"),
-            "otra copia": (estado_de_bolsas(otra, BOL_01=([], [], 0)), "otra copia"),
-            "bloqueos no numéricos": (bueno | {"bolsas": {"BOL-01": bueno["bolsas"]["BOL-01"]
-                                                          | {"bloqueos_seguidos": "2"}}}, "BOL-01"),
-            "IDs que no son texto": (bueno | {"bolsas": {"BOL-01": bueno["bolsas"]["BOL-01"]
-                                                         | {"pendientes": [101]}}}, "BOL-01"),
-        }
-        for caso, (contenido, texto) in casos.items():
-            with self.subTest(caso):
-                ruta = self.dir / "estado.json"
-                ruta.write_text(contenido if isinstance(contenido, str) else json.dumps(contenido), encoding="utf-8")
-                r = self.correr("--estado", str(ruta))
-                self.assertEqual(r.returncode, 2, r.stderr)
-                self.assertIn("--estado", r.stderr)
-                self.assertIn(texto, r.stderr)
-                self.assertEqual(r.stdout, "")
-        r = self.correr("--estado", str(self.dir / "no-existe.json"))
-        self.assertEqual(r.returncode, 2)
-        self.assertIn("no-existe.json", r.stderr)
-        r = self.correr("--sin-freno")
-        self.assertEqual(r.returncode, 2)
-        self.assertIn("--sin-freno", r.stderr)
-        self.assertIn("--estado", r.stderr)
-
-
-class ExploracionDeTerminos(ConOccFalso):
-    """--explorar: lista términos nuevos en una bolsa, sin detalle, y solo reporta su rendimiento (07/BUS-BOLSAS)."""
-
-    BLOQUE_04 = preferencias([grupo("XA", ["Estado A"], ["Ciudad A1", "Ciudad A2"])], alcance="cualquiera")
-    TERMINOS = terminos(ROL_01=(["analista de datos"], ["analista de datos", "analista bi"]))
-
-    def test_lista_solo_los_terminos_explorados_en_los_lugares_de_04_sin_pedir_detalles(self):
-        bi, a2 = ("analista-bi", "ciudad-a1"), ("analista-bi", "ciudad-a2")
-        occ = OccFalso([
-            anuncio_occ("101", "Ciudad A1, Estado A", bi, titulo="Analista BI"),
-            anuncio_occ("102", "Ciudad A2, Estado A", a2, ("analista-bi", "remoto"), titulo="Analista BI Sr."),
-            anuncio_occ("103", "Ciudad A1, Estado A", bi, ("ciencia-de-datos", "ciudad-a1"),
-                        titulo="Científico de datos"),
-            anuncio_occ("104", "Ciudad Y, Estado Y", bi, titulo="Analista BI"),
-            anuncio_occ("105", "Ciudad A1, Estado A", bi, titulo="Recepcionista"),
-            # Del término de 05, que la exploración no lista
-            anuncio_occ("106", "Ciudad A1, Estado A", ("analista-de-datos", "ciudad-a1"))])
-        salida, errores = self.buscar_bolsa(self.BLOQUE_04, occ, self.TERMINOS, "BOL-01", "--explorar", "Analista BI",
-                                            "ciencia de datos", "analista  bi")
-        self.assertEqual(occ.detalles, [])
-        self.assertEqual(sorted({(t, lugar) for t, lugar, _ in occ.listados}), [
-            ("analista-bi", "ciudad-a1"), ("analista-bi", "ciudad-a2"), ("analista-bi", "remoto"),
-            ("ciencia-de-datos", "ciudad-a1"), ("ciencia-de-datos", "ciudad-a2"), ("ciencia-de-datos", "remoto")])
-        self.assertEqual(salida["exploracion"], {"bolsa_id": "BOL-01", "terminos": ["Analista BI", "ciencia de datos"]})
-        r = salida["bolsas"][0]
-        self.assertEqual(r["terminos"], ["Analista BI", "ciencia de datos"])
-        # Las dos del término repetido cuentan una vez; «Científico de datos» no trae «ciencia»: ruido; 104 encaja
-        # fuera de la región: no es candidata; 106 solo la trae el término de 05
-        self.assertEqual(r["rendimiento"], {
-            "Analista BI": {"traidas": 5, "encajan": 3, "dudosas": 0, "candidatas": 2},
-            "ciencia de datos": {"traidas": 1, "encajan": 0, "dudosas": 0, "candidatas": 0}})
-        self.assertIsNone(r["detalle"])
-        self.assertNotIn("error", r)
-        self.assertTrue(all(v["estado_detalle"] == "pendiente" for v in r["vacantes"] + r["remotas_fuera_de_region"]))
-        self.assertIn("exploración", errores.lower())
-        self.assertIn("«Analista BI»: 5 traídas, 3 encajan, 0 dudosas, 2 candidatas", errores)
-        self.assertIn("«ciencia de datos»: 1 traídas, 0 encajan, 0 dudosas, 0 candidatas", errores)
-        self.assertNotIn("revisar vigencia", errores)
-
-    def test_una_senal_en_el_listado_detiene_la_exploracion_con_lo_listado(self):
-        occ = OccFalso([anuncio_occ("101", "Ciudad A1, Estado A", ("analista-bi", "remoto"), titulo="Analista BI")],
-                       reto={"ciencia-de-datos"})
-        salida, errores = self.buscar_bolsa(self.BLOQUE_04, occ, self.TERMINOS, "BOL-01", "--explorar", "analista bi",
-                                            "ciencia de datos", codigo_esperado=1)
-        r = salida["bolsas"][0]
-        self.assertEqual(occ.detalles, [])
-        self.assertIn("en el listado", r["error"])
-        self.assertNotIn("detalles", r["error"])
-        self.assertFalse(r["completa"])
-        self.assertEqual(r["rendimiento"]["analista bi"]["traidas"], 1)
-        self.assertIn("exploracion", salida)
-        self.assertIn("[FALLO] BOL-01", errores)
-
-    def test_sin_exploracion_la_salida_no_lleva_el_marcador(self):
-        salida, _ = self.buscar_bolsa(self.BLOQUE_04, OccFalso([]), self.TERMINOS)
-        self.assertNotIn("exploracion", salida)
-
-    def test_explorar_pide_un_solo_id_de_bolsa_y_no_vale_con_estado(self):
-        self.escribir(modulo_04(self.BLOQUE_04), modulo_06({"EMP-01": ficha("EMP-01", {"plataforma": "workday"})},
-                                                            {"BOL-01": self.BOLSA, "BOL-02": self.BOLSA}),
-                      modulo_05(self.TERMINOS))
-        casos = {"sin ID": ("--explorar", "x"), "una empresa": ("EMP-01", "--explorar", "x"),
-                 "dos bolsas": ("BOL-01", "BOL-02", "--explorar", "x"),
-                 "con estado": ("BOL-01", "--estado", "e.json", "--explorar", "x"),
-                 "término vacío": ("BOL-01", "--explorar", " ")}
-        for caso, argumentos in casos.items():
-            with self.subTest(caso):
-                r = self.correr(*argumentos)
-                self.assertEqual(r.returncode, 2, r.stderr)
-                self.assertIn("--explorar", r.stderr)
-                self.assertEqual(r.stdout, "")
+            "bolsas": {bid.replace("_", "-"): {"con_detalle_o_evaluacion": list(con), "pendientes": list(pendientes)}
+                       for bid, (con, pendientes) in bolsas.items()}}
 
 
 # --- Bolsas por navegador (ADR 0017) ---------------------------------------------------------------------------------
@@ -2910,45 +2049,6 @@ class BolsaPorNavegador(ConExtraccion):
         self.assertIn("revisar título: 102 «Analista Comercial (Datos)»", errores)
         self.assertNotIn("103", errores)
 
-    def test_la_clasificacion_y_el_rendimiento_son_los_de_un_listado_equivalente_de_occ(self):
-        """Las tarjetas de FiltroPorTitulo, leídas por OCC falso y escritas en el archivo de extracción, dan la misma
-        clasificación por título, el mismo rendimiento y las mismas ubicaciones."""
-        bloque_05 = terminos(ROL_01=(["Analista de datos"], ["analista de datos"]), ROL_02=(["power bi"], ["power bi"]))
-        analista, power = ("analista-de-datos", "ciudad-a1"), ("power-bi", "ciudad-a1")
-        anuncios = [
-            anuncio_occ("101", "Ciudad A1, Estado A", analista, power),
-            anuncio_occ("102", "Ciudad A1, Estado A", analista, titulo="Analista de Estrategia y Datos"),
-            anuncio_occ("103", "Ciudad Y, Estado Y", analista),
-            anuncio_occ("104", "Ciudad A1, Estado A", power, titulo="Recepcionista"),
-            anuncio_occ("105", "Ciudad Z, Estado Z", ("power-bi", "remoto"), titulo="Consultor Power BI"),
-            anuncio_occ("106", "Ciudad Y, Estado Y", power, titulo="Especialista BI Power Platform"),
-            anuncio_occ("107", "Ciudad A1, Estado A", ("analista-de-datos", "remoto"))]
-        salida, _ = ConOccFalso.buscar_bolsa(self, self.BLOQUE_04, OccFalso(anuncios), bloque_05,
-                                             bolsas={"BOL-01": ConOccFalso.BOLSA})
-        occ = salida["bolsas"][0]
-
-        texto = {"analista-de-datos": "Analista de datos", "power-bi": "power bi"}
-        listados = []
-        for lugar in ("remoto", "ciudad-a1"):
-            for termino in texto:
-                tarjetas = [tarjeta_nav(a["id"], a["titulo"], a["ubicacion"]) for a in anuncios
-                            if (termino, lugar) in a["en"]]
-                listados.append(listado_nav(texto[termino], None if lugar == "remoto" else "Ciudad A1", *tarjetas,
-                                            remoto=lugar == "remoto"))
-        self.copia(bloque_05=bloque_05)
-        nav, _ = self.buscar_con(self.extraccion(*listados))
-
-        def comparable(r):
-            vacantes = {lista: {v["job_id"]: (v["clasificacion_titulo"], v["familias_rol"], v["region_relacionada"],
-                                              v["ubicaciones_por_revisar"], v["terminos"],
-                                              v["modalidad_literal"] is None) for v in r[lista]}
-                        for lista in ("vacantes", "remotas_fuera_de_region")}
-            return {**{k: r[k] for k in ("terminos", "rendimiento", "clasificacion_titulos", "unicos",
-                                         "total_reportado", "completa", "fuera_de_region")}, **vacantes}
-
-        self.assertEqual(comparable(nav), comparable(occ))
-        self.assertEqual(sorted(v["job_id"] for v in nav["vacantes"]), ["101", "102", "107"])
-
     def test_la_pausa_y_los_topes_de_la_ficha_son_opcionales_pero_si_van_deben_servir(self):
         bueno = listado_nav("analista de datos", "Ciudad A1", tarjeta_nav("101", "Analista de datos", "Ciudad A1"))
         sin_remoto = preferencias([grupo("XA", ["Estado A"], ["Ciudad A1"])])
@@ -2964,9 +2064,9 @@ class BolsaPorNavegador(ConExtraccion):
                     self.assertIn(f"[FALLO] BOL-01: {next(iter(cambios))} de su ficha debe ser", r.stderr)
 
     def test_la_prueba_sin_red_detecta_una_peticion(self):
-        """La guarda de las demás pruebas funciona: una bolsa en OCC, que sí pide su robots.txt, la dispara."""
-        self.copia(bolsas={"BOL-01": ConOccFalso.BOLSA})
-        r = self.correr_sin_red("BOL-01", vigilar=False)
+        """La guarda de las demás pruebas funciona: una empresa, que sí pide su robots.txt, la dispara."""
+        self.copia(empresas={"EMP-ACME": ficha("EMP-ACME", {"plataforma": "workday", "portal": WorkdayFalso.PORTAL})})
+        r = self.correr_sin_red("EMP-ACME", vigilar=False)
         self.assertIn("RedProhibida", r.stderr)
 
 
@@ -3049,12 +2149,6 @@ class BolsaPorNavegadorEnLaBusqueda(ConExtraccion):
         self.assertIn("Se busca con `/bolsas`", r.stderr)
         self.assertEqual(json.loads(r.stdout)["bolsas"], [{"bolsa_id": "BOL-01", "error": mock.ANY}])
 
-    def test_una_bolsa_que_no_es_por_navegador_con_extraccion_sale_como_fallo_sin_tocar_la_red(self):
-        self.copia(bolsas={"BOL-01": ConOccFalso.BOLSA})
-        r = self.correr_sin_red("BOL-01", "--extraccion", str(self.archivo(self.extraccion())))
-        self.assertEqual(r.returncode, 1, r.stderr)
-        self.assertIn("[FALLO] BOL-01: --extraccion solo vale para una bolsa por navegador", r.stderr)
-
     def test_sin_argumentos_salta_las_bolsas_por_navegador_y_las_nombra(self):
         otra = ficha_bolsa("BOL-02", {"adaptador": "navegador", "pais": "XA"}).replace("Bolsa ficticia", "Bolsa Dos")
         self.copia(bolsas={"BOL-01": self.BOLSA, "BOL-02": otra})
@@ -3132,7 +2226,7 @@ class ExploracionConLaExtraccion(ConExtraccion):
     """--explorar con --extraccion: el agente lista en la bolsa los términos explorados y el script reporta su
     rendimiento, sin por_leer y sin registrar nada (07/BUS-BOLSAS)."""
 
-    TERMINOS = ExploracionDeTerminos.TERMINOS
+    TERMINOS = terminos(ROL_01=(["analista de datos"], ["analista de datos", "analista bi"]))
 
     def explorados(self, **cambios):
         """Una extracción de «Analista BI» y «ciencia de datos», en todo XA con el filtro remoto y en Ciudad A1."""
@@ -3157,7 +2251,7 @@ class ExploracionConLaExtraccion(ConExtraccion):
         self.assertEqual(res["exploracion"], {"bolsa_id": "BOL-01", "terminos": ["Analista BI", "ciencia de datos"]})
         [r] = res["bolsas"]
         self.assertEqual(r["terminos"], ["Analista BI", "ciencia de datos"])
-        # Las mismas cuentas que la exploración en OCC: 102 viene en dos listados; 104 encaja fuera de la región;
+        # 102 viene en dos listados; 104 encaja fuera de la región;
         # «Científico de datos» no trae «ciencia»: ruido
         self.assertEqual(r["rendimiento"], {
             "Analista BI": {"traidas": 4, "encajan": 3, "dudosas": 0, "candidatas": 2},
@@ -3229,7 +2323,7 @@ class DetalleDeLaExtraccion(ConExtraccion):
 
     def con_estado(self, con=(), pendientes=()):
         ruta = self.sesion / "estado.json"
-        ruta.write_text(json.dumps(estado_de_bolsas(self.dir, BOL_01=(con, pendientes, 0))), encoding="utf-8")
+        ruta.write_text(json.dumps(estado_de_bolsas(self.dir, BOL_01=(con, pendientes))), encoding="utf-8")
         return ruta
 
     def test_por_leer_pone_primero_las_pendientes_del_estado_luego_las_que_encajan_y_luego_las_dudosas(self):
@@ -3350,6 +2444,280 @@ class DetalleDeLaExtraccion(ConExtraccion):
             tarjeta_nav("901", "Analista de datos", "Ciudad A1"), total=90, paginas=3, corte="tope"),
             corte_detalle="bloqueo"))
         self.assertEqual((r["detalle"]["por_leer"], r["detalle"]["corte"]), ([], {"tipo": "bloqueo", "en": "detalle"}))
+
+
+def consulta_que_falta(nota):
+    """(término, dónde) de la línea «revisar» de una consulta que la extracción no trae."""
+    return re.fullmatch(r"la extracción no trae el listado de «(.*)», (.*): esa consulta queda sin revisar", nota).groups()
+
+
+class ConsultasDeUnaBolsa(ConExtraccion):
+    """Las consultas de una bolsa salen de 05 y de 04: una por término y lugar de la región en el país de la bolsa y,
+    si el alcance del remoto lo incluye, una por término en todo el país con el filtro remoto. Con una extracción
+    vacía, cada consulta sale en orden en su línea «revisar»."""
+
+    def consultas(self, bloque_04, bloque_05=None, *argumentos):
+        self.copia(bloque_04=bloque_04, bloque_05=bloque_05)
+        r, _ = self.buscar_con(self.extraccion(), *argumentos)
+        return [consulta_que_falta(nota) for nota in r["revisar"]]
+
+    def test_hay_una_consulta_por_cada_termino_y_lugar_y_las_remotas_van_primero(self):
+        bloque_05 = terminos(ROL_01=(["Analista de datos", "power bi"], []),
+                             ROL_02=(["Científico de datos", "analista  de  datos"], []))
+        bloque_04 = preferencias([grupo("XA", ["Estado A"], ["Ciudad A1", "Municipio Á2"]),
+                                  grupo("XB", nombres=["Ciudad B1"])], alcance="cualquiera")
+        terminos_05 = ("Analista de datos", "power bi", "Científico de datos")
+        self.assertEqual(self.consultas(bloque_04, bloque_05),
+                         [(t, "todo XA, remoto") for t in terminos_05]
+                         + [(t, f"en {lugar}") for t in terminos_05 for lugar in ("ciudad-a1", "municipio-a2")])
+
+    def test_un_grupo_de_division_completa_busca_en_cada_division_y_uno_de_pais_completo_en_todo_el_pais(self):
+        self.assertEqual(self.consultas(preferencias([grupo("XA", ["Estado A", "Estado A2"])])),
+                         [("analista de datos", "en estado-a"), ("analista de datos", "en estado-a2")])
+        self.assertEqual(self.consultas(preferencias([grupo("XA")])), [("analista de datos", "todo XA")])
+
+    def test_sin_remoto_en_04_no_hay_consulta_remota(self):
+        casos = {"ninguno": preferencias([grupo("XA", nombres=["Ciudad A1"])]),
+                 "otros países": preferencias([grupo("XA", nombres=["Ciudad A1"])], alcance="paises",
+                                              paises_remoto=["XB"])}
+        for caso, bloque in casos.items():
+            with self.subTest(caso):
+                self.assertEqual(self.consultas(bloque), [("analista de datos", "en ciudad-a1")])
+
+    def test_con_sin_remotas_no_hay_consulta_remota(self):
+        self.copia(bloque_04=preferencias([grupo("XA", nombres=["Ciudad A1"])], alcance="cualquiera"))
+        r, _ = self.buscar_con(self.extraccion(), "--sin-remotas")
+        self.assertEqual([consulta_que_falta(nota) for nota in r["revisar"]], [("analista de datos", "en ciudad-a1")])
+        self.assertEqual(r["remotas_revision"], "Omitida (--sin-remotas)")
+
+    def test_solo_remoto_en_el_pais_de_la_bolsa_busca_solo_la_consulta_remota(self):
+        self.assertEqual(self.consultas(preferencias([], alcance="paises", paises_remoto=["XA"])),
+                         [("analista de datos", "todo XA, remoto")])
+
+    def test_si_04_no_busca_nada_en_el_pais_de_la_bolsa_la_bolsa_es_un_fallo(self):
+        self.copia(bloque_04=preferencias([grupo("XB", nombres=["Ciudad B1"])]))
+        r = self.correr_sin_red("BOL-01", "--extraccion", str(self.archivo(self.extraccion())))
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("XA", json.loads(r.stdout)["bolsas"][0]["error"])
+
+    def test_una_vacante_que_traen_varios_terminos_o_lugares_cuenta_una_vez(self):
+        self.copia(bloque_04=preferencias([grupo("XA", ["Estado A"], ["Ciudad A1", "Ciudad A2"])], alcance="cualquiera"),
+                   bloque_05=terminos(ROL_01=(["analista de datos", "power bi"], [])))
+        t101, t102, t103, t104 = (tarjeta_nav(jid, "Analista de datos", lugar) for jid, lugar in (
+            ("101", "Ciudad A1, Estado A"), ("102", "Ciudad A2, Estado A"), ("103", "Ciudad Z, Estado Z"),
+            ("104", "Ciudad Y, Estado Y")))
+        r, errores = self.buscar_con(self.extraccion(
+            # La remota de la región también sale en los listados por lugar: la dice el filtro remoto
+            listado_nav("analista de datos", None, t101, t103, remoto=True),
+            listado_nav("power bi", None, t103, remoto=True),
+            listado_nav("analista de datos", "Ciudad A1", t101, t102), listado_nav("analista de datos", "Ciudad A2"),
+            listado_nav("power bi", "Ciudad A1"), listado_nav("power bi", "Ciudad A2", t101, t102, t104)))
+        self.assertEqual((r["total_reportado"], r["unicos"], r["completa"]), (4, 4, True))
+        modalidades = {v["job_id"]: v["modalidad_literal"] for v in r["vacantes"] + r["remotas_fuera_de_region"]}
+        self.assertEqual(modalidades, {"101": "Remoto (filtro remoto de la bolsa)", "102": None,
+                                       "103": "Remoto (filtro remoto de la bolsa)"})
+        self.assertEqual([v["job_id"] for v in r["remotas_fuera_de_region"]], ["103"])
+        self.assertEqual(r["fuera_de_region"], ["Ciudad Y, Estado Y"])
+        self.assertIn("[OK] BOL-01: 4/4 únicos; 2 en la región; remotas fuera de la región: 1", errores)
+
+
+class FichaYTerminosDeUnaBolsa(ConExtraccion):
+    BUENO = listado_nav("analista de datos", None, remoto=True), listado_nav("analista de datos", "Ciudad A1")
+
+    def fallo(self, bloque_05=None, bolsas=None):
+        """El [FALLO] de BOL-01, sin tocar la red: (su error, stderr)."""
+        self.copia(bloque_05=bloque_05, bolsas=bolsas)
+        r = self.correr_sin_red("BOL-01", "--extraccion", str(self.archivo(self.extraccion(*self.BUENO))))
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("[FALLO] BOL-01: ", r.stderr)
+        return json.loads(r.stdout)["bolsas"][0]["error"], r.stderr
+
+    def test_con_el_bloque_de_05_vacio_o_sin_llenar_la_bolsa_es_un_fallo(self):
+        # «{}» como texto: un bloque vacío como objeto haría que copia() pusiera los términos de la clase
+        for caso, bloque_05 in {"vacío": "{}", "sin términos": terminos(ROL_01=([], ["analista de datos"]))}.items():
+            with self.subTest(caso):
+                error, _ = self.fallo(bloque_05)
+                for texto in ("05_MAPA_HABILIDADES_Y_ROLES.md", "HAB-TERMINOS", "/configurar"):
+                    self.assertIn(texto, error)
+        with self.subTest("sin sección"):
+            self.copia()
+            self.escribir(modulo_05_texto="# 05\n\n## HAB-ROLES\n\n- Familias.\n")
+            r = self.correr_sin_red("BOL-01", "--extraccion", str(self.archivo(self.extraccion(*self.BUENO))))
+            self.assertEqual(r.returncode, 1, r.stderr)
+            self.assertIn("HAB-TERMINOS", json.loads(r.stdout)["bolsas"][0]["error"])
+        with self.subTest("sin 05"):
+            (self.dir / "05_MAPA_HABILIDADES_Y_ROLES.md").unlink()
+            r = self.correr_sin_red("BOL-01", "--extraccion", str(self.archivo(self.extraccion(*self.BUENO))))
+            self.assertEqual(r.returncode, 1, r.stderr)
+            self.assertIn("05_MAPA_HABILIDADES_Y_ROLES.md", json.loads(r.stdout)["bolsas"][0]["error"])
+
+    def test_un_bloque_de_05_mal_formado_es_un_fallo_con_un_mensaje_claro(self):
+        casos = {"JSON inválido": '{"ROL-01": {},}', "lista": '["analista de datos"]',
+                 "sin titulos": '{"ROL-01": {"terminos": ["analista"]}}',
+                 "clave que no es ROL": '{"Analistas": {"terminos": ["analista"], "titulos": []}}'}
+        for caso, texto in casos.items():
+            with self.subTest(caso):
+                self.assertIn("HAB-TERMINOS", self.fallo(texto)[0])
+
+    def test_una_ficha_de_bolsa_sin_configuracion_usable_es_un_fallo(self):
+        casos = {"sin adaptador": {"pais": "XA"}, "adaptador desconocido": {"adaptador": "otra", "pais": "XA"},
+                 "país inválido": {"adaptador": "navegador", "pais": "País A"}, "sin ficha": None}
+        for caso, conf in casos.items():
+            with self.subTest(caso):
+                error, _ = self.fallo(bolsas={"BOL-01": "" if conf is None else ficha_bolsa("BOL-01", conf)})
+                self.assertIn("06", error)
+
+    def test_una_ficha_de_occ_por_script_pide_pasarla_a_bolsa_por_navegador(self):
+        """La ficha de una copia anterior a la v3.3: el script ya no la lee de la red y dice cómo migrarla."""
+        occ = {"BOL-01": ficha_bolsa("BOL-01", {"adaptador": "occ", "pais": "XA"})}
+        error, _ = self.fallo(bolsas=occ)
+        self.assertIn("«adaptador»: «occ»", error)
+        self.assertIn("registros.py migrar-bolsas", error)
+        self.assertIn("/bolsas", error)
+        # Sin argumentos no se salta como una bolsa por navegador: sale como [FALLO], con la misma corrección
+        r = self.correr_sin_red()
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("[FALLO] BOL-01: su ficha dice «adaptador»: «occ»", r.stderr)
+        self.assertNotIn("Bolsas por navegador", r.stderr)
+
+    def test_un_id_desconocido_falla_y_nombra_las_empresas_y_las_bolsas_que_hay(self):
+        self.copia(empresas={"EMP-ACME": ficha("EMP-ACME", {"plataforma": "workday", "portal": "https://x"})})
+        r = self.correr_sin_red("BOL-02")
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertEqual(r.stdout, "")
+        for texto in ("BOL-02", "EMP-ACME", "BOL-01"):
+            self.assertIn(texto, r.stderr)
+
+    def test_el_help_no_nombra_bolsas_con_adaptador(self):
+        r = self.correr_sin_red("--help")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("--extraccion", r.stdout)
+        for texto in ("OCC", "occ", "freno", "Bolsas de empleo con adaptador", "señal anti-bot"):
+            self.assertNotIn(texto, r.stdout)
+
+
+class FiltroPorTitulo(ConExtraccion):
+    SIN_REMOTO = preferencias([grupo("XA", ["Estado A"], ["Ciudad A1"])])
+    TERMINOS = terminos(ROL_01=(["analista de datos"], ["analista de datos", "analista bi"]),
+                        ROL_02=(["power bi"], ["desarrollador power bi"]))
+
+    def test_cada_vacante_se_clasifica_por_su_titulo_y_el_ruido_solo_se_cuenta(self):
+        titulos = {"101": "Analista de Datos Sr.", "102": "Desarrollador Power BI / Analista BI",
+                   # Todas las palabras significativas del término, en otro orden o sin «de»: dudosas
+                   "103": "Analista de Estrategia y Datos", "104": "Analista Comercial (Datos)",
+                   # Le falta «datos»: ruido
+                   "105": "Analista contable", "106": "Ejecutivo de ventas"}
+        self.copia(bloque_04=self.SIN_REMOTO)
+        r, errores = self.buscar_con(self.extraccion(
+            listado_nav("analista de datos", "Ciudad A1",
+                        *(tarjeta_nav(j, t, "Ciudad A1, Estado A") for j, t in titulos.items())),
+            listado_nav("power bi", "Ciudad A1")))
+        self.assertEqual({v["job_id"]: (v["clasificacion_titulo"], v["familias_rol"]) for v in r["vacantes"]},
+                         {"101": ("encaja", ["ROL-01"]), "102": ("encaja", ["ROL-01", "ROL-02"]),
+                          "103": ("dudosa", []), "104": ("dudosa", [])})
+        self.assertEqual([v["job_id"] for v in r["vacantes"]], ["101", "102", "103", "104"])
+        # El ruido cuenta en la cobertura, pero no se entrega ni deja su ubicación
+        self.assertEqual((r["total_reportado"], r["unicos"], r["completa"]), (6, 6, True))
+        self.assertEqual((r["remotas_fuera_de_region"], r["fuera_de_region"]), ([], []))
+        self.assertEqual(r["clasificacion_titulos"], {"encajan": 2, "dudosas": 2, "ruido": 2})
+        self.assertIn("[OK] BOL-01: 6/6 únicos; 4 en la región; remotas fuera de la región: 0 (No aplica: 04 no "
+                      "acepta remoto); títulos: 2 encajan, 2 dudosas, 2 ruido", errores)
+        lineas = [linea for linea in errores.splitlines() if "revisar título" in linea]
+        self.assertEqual(len(lineas), 2, errores)
+        self.assertIn("revisar título: 103 «Analista de Estrategia y Datos»", lineas[0])
+        self.assertIn("«analista de datos»", lineas[0])
+        self.assertIn("revisar título: 104 «Analista Comercial (Datos)»", lineas[1])
+        for ruido in ("105", "106"):
+            self.assertNotIn(ruido, errores)
+
+    def test_el_rendimiento_por_termino_cuadra_con_lo_listado(self):
+        bloque_05 = terminos(ROL_01=(["Analista de datos", "analista  de  datos"], ["analista de datos"]),
+                             ROL_02=(["power bi"], ["power bi"]))
+        self.copia(bloque_05=bloque_05)
+        t = {jid: tarjeta_nav(jid, titulo, lugar) for jid, titulo, lugar in (
+            # Repetida entre los dos términos, encaja solo con ROL-01: cuenta en el rendimiento de los dos
+            ("101", "Analista de datos", "Ciudad A1, Estado A"),
+            ("102", "Analista de Estrategia y Datos", "Ciudad A1, Estado A"),
+            # Encaja, pero fuera de la región: no es candidata
+            ("103", "Analista de datos", "Ciudad Y, Estado Y"),
+            ("104", "Recepcionista", "Ciudad A1, Estado A"),
+            # Remota fuera de la región, en el alcance: candidata
+            ("105", "Consultor Power BI", "Ciudad Z, Estado Z"),
+            # Dudosa fuera de la región: ni candidata ni línea «revisar título»
+            ("106", "Especialista BI Power Platform", "Ciudad Y, Estado Y"))}
+        r, errores = self.buscar_con(self.extraccion(
+            listado_nav("Analista de datos", None, remoto=True), listado_nav("power bi", None, t["105"], remoto=True),
+            listado_nav("Analista de datos", "Ciudad A1", t["101"], t["102"], t["103"]),
+            listado_nav("power bi", "Ciudad A1", t["101"], t["104"], t["106"])))
+        self.assertEqual(r["terminos"], ["Analista de datos", "power bi"])
+        self.assertEqual(r["rendimiento"], {
+            "Analista de datos": {"traidas": 3, "encajan": 2, "dudosas": 1, "candidatas": 2},
+            "power bi": {"traidas": 4, "encajan": 2, "dudosas": 1, "candidatas": 2}})
+        self.assertEqual(r["unicos"], 6)
+        self.assertEqual(r["clasificacion_titulos"], {"encajan": 3, "dudosas": 2, "ruido": 1})
+        candidatas = sorted(v["job_id"] for v in r["vacantes"] + r["remotas_fuera_de_region"])
+        self.assertEqual(candidatas, ["101", "102", "105"])
+        self.assertEqual(sorted(r["fuera_de_region"]), ["Ciudad Y, Estado Y"])
+        self.assertIn("títulos: 3 encajan, 2 dudosas, 1 ruido", errores)
+        self.assertIn("revisar título: 102 ", errores)
+        self.assertNotIn("106", errores)
+
+    def test_una_bolsa_sin_vacantes_reporta_cada_termino_en_cero(self):
+        self.copia(bloque_04=self.SIN_REMOTO)
+        r, errores = self.buscar_con(self.extraccion(listado_nav("analista de datos", "Ciudad A1"),
+                                                     listado_nav("power bi", "Ciudad A1")))
+        cero = {"traidas": 0, "encajan": 0, "dudosas": 0, "candidatas": 0}
+        self.assertEqual(r["rendimiento"], {"analista de datos": cero, "power bi": cero})
+        self.assertIn("títulos: 0 encajan, 0 dudosas, 0 ruido", errores)
+
+
+class EstadoYArgumentos(ConExtraccion):
+    def test_un_estado_mal_formado_de_otra_version_de_otra_copia_o_que_falta_falla_sin_buscar(self):
+        self.copia()
+        bueno = estado_de_bolsas(self.dir, BOL_01=(["101"], []))
+        otra = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, otra)
+        regenerar = "genéralo de nuevo con `.venv/bin/python -I herramientas/registros.py estado-bolsas`"
+        casos = {
+            "no es JSON": ("{", "no es JSON válido"),
+            "otro formato": ({"bolsas": {}}, "registros.py estado-bolsas"),
+            # La versión 1 traía bloqueos_seguidos, del freno de OCC por script
+            "la versión 1": (bueno | {"version": 1}, "es de la versión 1 del estado y este script lee la 2"),
+            "otra copia": (estado_de_bolsas(otra, BOL_01=([], [])), "otra copia"),
+            "IDs que no son texto": (bueno | {"bolsas": {"BOL-01": bueno["bolsas"]["BOL-01"]
+                                                         | {"pendientes": [101]}}}, "BOL-01"),
+        }
+        for caso, (contenido, texto) in casos.items():
+            with self.subTest(caso):
+                ruta = self.sesion / "estado.json"
+                ruta.write_text(contenido if isinstance(contenido, str) else json.dumps(contenido), encoding="utf-8")
+                r = self.correr_sin_red("--estado", str(ruta))
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("--estado", r.stderr)
+                self.assertIn(texto, r.stderr)
+                self.assertIn(regenerar, r.stderr)
+                self.assertEqual(r.stdout, "")
+        r = self.correr_sin_red("--estado", str(self.sesion / "no-existe.json"))
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("no-existe.json", r.stderr)
+        # El freno salió con OCC por script
+        r = self.correr_sin_red("--sin-freno")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("--sin-freno", r.stderr)
+
+    def test_explorar_pide_un_solo_id_de_bolsa_y_no_vale_con_estado(self):
+        self.copia(bolsas={"BOL-01": self.BOLSA, "BOL-02": self.BOLSA},
+                   empresas={"EMP-01": ficha("EMP-01", {"plataforma": "workday"})})
+        casos = {"sin ID": ("--explorar", "x"), "una empresa": ("EMP-01", "--explorar", "x"),
+                 "dos bolsas": ("BOL-01", "BOL-02", "--explorar", "x"),
+                 "con estado": ("BOL-01", "--estado", "e.json", "--explorar", "x"),
+                 "término vacío": ("BOL-01", "--explorar", " ")}
+        for caso, argumentos in casos.items():
+            with self.subTest(caso):
+                r = self.correr_sin_red(*argumentos)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("--explorar", r.stderr)
+                self.assertEqual(r.stdout, "")
 
 
 class SalidaEnUtf8(ConPortalFalso):

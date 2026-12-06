@@ -11,6 +11,7 @@ Uso, con el Python del entorno virtual de la copia (en Windows, .venv\\Scripts\\
     .venv/bin/python -I herramientas/registros.py informe BUS-ID
     .venv/bin/python -I herramientas/registros.py instantanea
     .venv/bin/python -I herramientas/registros.py estado-bolsas > ESTADO.json
+    .venv/bin/python -I herramientas/registros.py migrar-bolsas
 
 Con --copia CARPETA antes de la orden, usa los módulos, el archivo y la instantánea de esa copia en lugar de la del
 script; el mantenedor lo usa con su copia de prueba (CONTRIBUTING, «Titulares de prueba»).
@@ -35,8 +36,8 @@ evaluaciones, que sale de sus nucleos (08/EVAL-ENCAJE), lo dan leer, informe y l
    "motivo_region": texto, "estado_vigencia": valor, "motivo": texto, "titulo": "Conservar" o "Descartar",
    "motivo_titulo": texto}}}}; cada línea «revisar ubicación» pide su región, cada «revisar vigencia», su estado, y
   cada «revisar título» de una bolsa, si la dudosa se conserva; una descartada no se registra. Una empresa o bolsa en
-  [FALLO] se nombra en no_revisado_pendientes; de una bolsa detenida por una señal anti-bot se registra lo que
-  entregó. Da el busqueda_id y una línea «VAC-ID · título · departamento» por vacante de la búsqueda.
+  [FALLO] se nombra en no_revisado_pendientes. Da el busqueda_id y una línea «VAC-ID · título · departamento» por
+  vacante de la búsqueda.
 - migrar: pone al día el archivo de registros de una versión anterior (ADR 0006). Lee los valores de cada pestaña
   por el nombre de sus columnas, quita las calculadas, como el encaje guardado de evaluaciones, y las que el esquema
   ya no tiene (canal), agrega vacías las que el archivo anterior no tenía (bolsa_id, empresa_literal y
@@ -53,9 +54,12 @@ evaluaciones, que sale de sus nucleos (08/EVAL-ENCAJE), lo dan leer, informe y l
   en la búsqueda que no tiene evaluación sale como «Falta el detalle», sin evaluacion_id.
 - estado-bolsas: el JSON que lee buscar.py --estado (07/BUS-BOLSAS): por cada bolsa de 06/CAT-BOLSAS, los job IDs
   registrados que ya tienen detalle (leído en una búsqueda registrada, según la forma fija «detalle de la bolsa» de
-  cobertura_limitaciones) o evaluación, los pendientes (sin los cerrados) y cuántas búsquedas seguidas se bloquearon
-  en su primera petición de detalle; las que no pidieron detalles no cortan la racha. Lleva la ruta de la copia, para
-  que buscar.py rechace el estado de otra. Solo lee el archivo.
+  cobertura_limitaciones, también la de las búsquedas de OCC por script) o evaluación, y los pendientes (sin los
+  cerrados). Lleva la ruta de la copia, para que buscar.py rechace el estado de otra. Solo lee el archivo.
+- migrar-bolsas: cambia «adaptador»: «occ» por «navegador» en el bloque de «### Configuración» de cada ficha de
+  06/CAT-BOLSAS: las copias que buscaban OCC con el script la conservan como bolsa por navegador (ADR 0017). No toca
+  nada más del módulo ni el archivo de registros, así que sus vacantes siguen pendientes o evaluadas como estaban.
+  Correrla otra vez no cambia nada. Da las bolsas que cambió. No necesita openpyxl.
 - instantanea: regenera completa la instantánea que lee el canal Web (11/REG-INSTANTANEA), en instantanea/:
   informes.md, con las últimas 10 búsquedas y su tabla resumen, y vacantes.md, con una sección por vacante
   evaluada cuya última observación no es Cerrada. Agregar, actualizar, importar y migrar la regeneran después de
@@ -570,8 +574,7 @@ LISTAS_DE_LA_SALIDA = {"empresas": ("empresa_id", CAMPOS_DE_EMPRESA, CAMPOS_DE_V
 def forma_de_salida(salida):
     """Los errores de forma de la salida de buscar.py: cada empresa con su EMP-ID y cada bolsa con su BOL-ID, con su
     error o sus listados, y cada vacante con los campos de vacantes y observaciones (07/BUS-ACCESO-CODE, «Salida»).
-    Una bolsa detenida por una señal anti-bot trae su error y lo que entregó. La salida de una versión anterior del
-    script no trae bolsas."""
+    La salida de una versión anterior del script no trae bolsas."""
     if not (isinstance(salida, dict) and isinstance(salida.get("script"), str)
             and isinstance(salida.get("fecha_hora"), str) and isinstance(salida.get("empresas"), list)
             and isinstance(salida.get("bolsas", []), list)):
@@ -581,7 +584,7 @@ def forma_de_salida(salida):
         for n, r in enumerate(salida.get(lista, []), 1):
             if not (isinstance(r, dict) and isinstance(r.get(campo), str)):
                 errores.append(f"salida, {lista[:-1]} {n}: no es un objeto con {campo}.")
-            elif "error" not in r or "vacantes" in r:
+            elif "error" not in r:
                 faltan = [c for c in de_la_fuente if c not in r]
                 faltan += sorted({c for v in (r.get("vacantes") or []) + (r.get("remotas_fuera_de_region") or [])
                                   for c in de_cada_vacante if not isinstance(v, dict) or c not in v})
@@ -646,42 +649,31 @@ def fuente(fid, r):
 
 
 def detalle_de_bolsa(r):
-    """La forma fija del detalle de una bolsa en cobertura_limitaciones, que lee estado-bolsas (11/REG-CAMPOS). La de
-    una bolsa por navegador: «detalle de la bolsa: C candidatas, A anteriores, L leídos («id», …), P por leer, <corte>»,
-    con L leídos (ninguno) si no hay y <corte> «sin corte» o «corte por captcha|bloqueo|tope en el listado|detalle».
-    La de una bolsa por script: «detalle de la bolsa: C candidatas, A anteriores, P pedidos, L leídos («id», …),
-    <fin>», con <fin> «sin bloqueo», «freno activo» o «bloqueo en el listado|detalle, petición N (tipo)»."""
+    """La forma fija del detalle de una bolsa en cobertura_limitaciones, que lee estado-bolsas (11/REG-CAMPOS):
+    «detalle de la bolsa: C candidatas, A anteriores, L leídos («id», …), P por leer, <corte>», con L leídos (ninguno)
+    si no hay y <corte> «sin corte» o «corte por captcha|bloqueo|tope en el listado|detalle»."""
     d = r["detalle"]
-    if "por_leer" in d:
-        corte = d["corte"]
-        return (f"detalle de la bolsa: {d['candidatas']} candidatas, {d['anteriores']} anteriores, "
-                f"{len(d['leidos'])} leídos ({', '.join(f'«{j}»' for j in d['leidos']) or 'ninguno'}), "
-                f"{len(d['por_leer'])} por leer, "
-                + (f"corte por {corte['tipo']} en el {corte['en']}" if corte else "sin corte"))
-    leidos = [v["job_id"] for v in r["vacantes"] + r["remotas_fuera_de_region"] if v.get("estado_detalle") == "leido"]
-    if d["bloqueo"]:
-        fin = f"bloqueo en el {d['bloqueo']['en']}, petición {d['bloqueo']['peticion']} ({d['bloqueo']['tipo']})"
-    else:
-        fin = "freno activo" if d.get("freno") else "sin bloqueo"
-    return (f"detalle de la bolsa: {d['candidatas']} candidatas, {d.get('anteriores', 0)} anteriores, {d['pedidos']} "
-            f"pedidos, {d['leidos']} leídos ({', '.join(f'«{j}»' for j in dict.fromkeys(leidos)) or 'ninguno'}), {fin}")
+    corte = d["corte"]
+    return (f"detalle de la bolsa: {d['candidatas']} candidatas, {d['anteriores']} anteriores, "
+            f"{len(d['leidos'])} leídos ({', '.join(f'«{j}»' for j in d['leidos']) or 'ninguno'}), "
+            f"{len(d['por_leer'])} por leer, "
+            + (f"corte por {corte['tipo']} en el {corte['en']}" if corte else "sin corte"))
 
 
-# Las dos formas fijas de detalle_de_bolsa(): candidatas, anteriores, leídos y sus IDs. La de una bolsa por navegador
-# sigue con los por leer y el corte, y dónde fue (en_corte); la de una bolsa por script, la de las búsquedas de OCC ya
-# registradas, lleva los pedidos (que solo ella tiene) y el fin, y del bloqueo, dónde y en qué petición.
-DETALLE_DE_BOLSA = re.compile(r"(?:^|; )detalle de la bolsa: \d+ candidatas, \d+ anteriores, "
-                              r"(?:(?P<pedidos>\d+) pedidos, )?"
+# Las dos formas fijas del detalle de una bolsa: candidatas, anteriores, leídos y sus IDs. La de detalle_de_bolsa()
+# sigue con los por leer y el corte, y dónde fue (en_corte). La de las búsquedas de OCC por script, que ya no se
+# escribe pero sigue en los registros de las copias que la usaron, lleva los pedidos y el fin, y del bloqueo, dónde.
+DETALLE_DE_BOLSA = re.compile(r"(?:^|; )detalle de la bolsa: \d+ candidatas, \d+ anteriores, (?:\d+ pedidos, )?"
                               r"\d+ leídos \((?P<leidos>ninguno|«[^»]*»(?:, «[^»]*»)*)\), "
                               r"(?:\d+ por leer, (?:sin corte|corte por (?:captcha|bloqueo|tope) en el "
                               r"(?P<en_corte>listado|detalle))|sin bloqueo|freno activo|"
-                              r"bloqueo en el (?P<en>listado|detalle), petición (?P<peticion>\d+) \([^)]*\))")
+                              r"bloqueo en el (?P<en>listado|detalle), petición \d+ \([^)]*\))")
 
 
 def cortada_en_el_listado(d):
-    """Si el detalle de una bolsa en la salida dice que su listado quedó a medias: por un bloqueo, en una bolsa por
-    script, o por un captcha, un bloqueo o un tope, en una por navegador."""
-    return (d.get("corte") or d.get("bloqueo") or {}).get("en") == "listado"
+    """Si el detalle de una bolsa en la salida dice que su listado quedó a medias, por un captcha, un bloqueo o un
+    tope."""
+    return (d["corte"] or {}).get("en") == "listado"
 
 
 def cobertura(fid, r, vacantes, conservadas):
@@ -898,9 +890,7 @@ def importar(esquema, salida, decisiones):
             if not re.search(rf"(?<![\w-]){re.escape(fid)}(?![\w-])", pendientes):
                 errores.append(f"{fid}: salió como [FALLO] ({r['error']}) y no está declarada en "
                                "no_revisado_pendientes de las decisiones.")
-            # Una bolsa detenida por una señal anti-bot entrega lo que listó y leyó (07/BUS-BOLSAS)
-            if "vacantes" not in r:
-                continue
+            continue
         vacantes = listadas(r)
         decididas = revisar.get(fid, {})
         tipo_fuente = "Bolsa de empleo" if campo == "bolsa_id" else "Oficial"
@@ -994,48 +984,36 @@ def importar(esquema, salida, decisiones):
     return {"busqueda_id": busqueda_id, "vacantes": compacta}
 
 
-# --- estado-bolsas: lo que lee buscar.py --estado (07/BUS-BOLSAS, ADR 0010) ----------
+# --- estado-bolsas: lo que lee buscar.py --estado (07/BUS-BOLSAS) ----------
 
 # El formato del estado y su versión; buscar.py rechaza otros. Los mismos que FORMATO_DEL_ESTADO de buscar.py: si
 # cambian, cambian en los dos.
-FORMATO_DEL_ESTADO = ("estado-bolsas", 1)
+FORMATO_DEL_ESTADO = ("estado-bolsas", 2)
 
 
-def detalles_de_bolsas(busquedas):
-    """({BOL-ID: job IDs leídos en alguna búsqueda}, {BOL-ID: búsquedas seguidas bloqueadas en su primera petición de
-    detalle}), de la forma fija de cobertura_limitaciones. Se cuentan desde la última búsqueda hacia atrás; las que no
-    pidieron detalles (con el freno, sin candidatas pendientes o bloqueadas en el listado) no cortan la racha ni la
-    alargan, ni las de una bolsa por navegador, que no tiene freno. Los leídos salen de las dos formas fijas. Las
-    búsquedas anteriores a la forma fija no la tienen y no cuentan."""
-    leidos, seguidos, cerradas = {}, {}, set()
-    for b in sorted(busquedas, key=lambda b: (b["fecha_hora"], b["busqueda_id"]), reverse=True):
+def leidos_de_bolsas(busquedas):
+    """{BOL-ID: job IDs leídos en alguna búsqueda}, de las dos formas fijas del detalle de una bolsa en
+    cobertura_limitaciones. Las búsquedas anteriores a la forma fija no la tienen y no cuentan."""
+    leidos = {}
+    for b in busquedas:
         for elemento in b["cobertura_limitaciones"].split(" | "):
             bid, _, texto = elemento.partition(": ")
             m = DETALLE_DE_BOLSA.search(texto)
-            if not m:
-                continue
-            leidos.setdefault(bid, set()).update(re.findall(r"«([^»]*)»", m["leidos"]))
-            seguidos.setdefault(bid, 0)
-            if bid in cerradas or m["pedidos"] in (None, "0"):
-                continue
-            if (m["en"], m["peticion"]) == ("detalle", "1"):
-                seguidos[bid] += 1
-            else:
-                cerradas.add(bid)
-    return leidos, seguidos
+            if m:
+                leidos.setdefault(bid, set()).update(re.findall(r"«([^»]*)»", m["leidos"]))
+    return leidos
 
 
 def estado_bolsas(esquema):
     """El estado de cada bolsa de 06/CAT-BOLSAS para buscar.py --estado: los job IDs registrados que ya tienen detalle
-    (leído en una búsqueda registrada) o evaluación, propia o de la fila que la absorbió; los pendientes, sin los que
-    su última observación da por cerrados, y las búsquedas seguidas bloqueadas en su primera petición de detalle."""
+    (leído en una búsqueda registrada) o evaluación, propia o de la fila que la absorbió, y los pendientes, sin los
+    que su última observación da por cerrados."""
     filas = abrir(esquema)[1]
-    leidos, seguidos = detalles_de_bolsas(filas["busquedas"])
+    leidos = leidos_de_bolsas(filas["busquedas"])
     por_id = {v["vacante_id"]: v for v in filas["vacantes"]}
     evaluadas = {e["vacante_id"] for e in filas["evaluaciones"]}
     cerradas = {o["observacion_id"] for o in filas["observaciones"] if o["estado_vigencia"] == "Cerrada"}
-    bolsas = {bid: {"con_detalle_o_evaluacion": [], "pendientes": [], "bloqueos_seguidos": seguidos.get(bid, 0)}
-              for bid in leer_catalogo("06/CAT-BOLSAS")}
+    bolsas = {bid: {"con_detalle_o_evaluacion": [], "pendientes": []} for bid in leer_catalogo("06/CAT-BOLSAS")}
     for v in filas["vacantes"]:
         if v["bolsa_id"] not in bolsas or not con_job_id(v["job_id"]):
             continue
@@ -1051,6 +1029,50 @@ def estado_bolsas(esquema):
             lista.append(v["job_id"])
     return {"formato": FORMATO_DEL_ESTADO[0], "version": FORMATO_DEL_ESTADO[1], "copia": os.path.realpath(RAIZ),
             "generado": dt.datetime.now(leer_zona_horaria()).strftime("%Y-%m-%d %H:%M"), "bolsas": bolsas}
+
+
+# --- migrar-bolsas: las fichas de OCC por script pasan a bolsas por navegador (ADR 0017) ----------
+
+# El valor de «adaptador» en el bloque de «### Configuración» de una ficha
+ADAPTADOR = re.compile(r'("adaptador"\s*:\s*")([^"]*)(")')
+
+
+def migrar_bolsas():
+    """Cambia «adaptador»: «occ» por «navegador» en el bloque de «### Configuración» de cada ficha de 06/CAT-BOLSAS,
+    sin tocar nada más del módulo. Una ficha que ya dice «navegador», o cuyo bloque falta o no se puede leer, no
+    cambia: el script la reporta al buscarla. Escribe 06 solo si cambió alguna, así que correrla otra vez no cambia
+    nada. Da las bolsas cambiadas."""
+    ruta = MODULO_06
+    try:
+        # Con sus saltos de línea como están, para no cambiar nada más del archivo
+        with open(ruta, encoding="utf-8", newline="") as f:
+            md = f.read()
+    except OSError as e:
+        error(f"{ruta}: no se pudo leer el módulo, de donde salen las fichas de las bolsas ({e.strerror}).")
+    migradas = []
+    for bid in leer_catalogo("06/CAT-BOLSAS"):
+        ficha = re.search(rf"^## {re.escape(bid)}(?![\w-]).*?(?=^## |\Z)", md, re.M | re.S)
+        conf = ficha and re.search(r"^### Configuración(?![\w-]).*?^```json\r?\n(?P<bloque>.*?)^```",
+                                   ficha.group(0), re.M | re.S)
+        if not conf:
+            continue
+        bloque = conf["bloque"]
+        nuevo = ADAPTADOR.sub(r"\1navegador\3", bloque, count=1)
+        try:
+            antes, despues = json.loads(bloque), json.loads(nuevo)
+        except ValueError:
+            continue
+        # Solo si el cambio fue en el «adaptador» de la ficha y decía «occ»
+        if not (isinstance(antes, dict) and isinstance(antes.get("adaptador"), str)
+                and antes["adaptador"].strip().lower() == "occ" and despues == {**antes, "adaptador": "navegador"}):
+            continue
+        inicio = ficha.start() + conf.start("bloque")
+        md = md[:inicio] + nuevo + md[inicio + len(bloque):]
+        migradas.append(bid)
+    if migradas:
+        with open(ruta, "w", encoding="utf-8", newline="") as f:
+            f.write(md)
+    return {"migradas": migradas}
 
 
 # --- migrar: un archivo de registros de una versión anterior (ADR 0006) ----------
@@ -1646,6 +1668,7 @@ def main():
                    help='{pestaña: {ID o "fila N": {columna: texto}}}, aplicadas antes de comprobar')
     ordenes.add_parser("instantanea", help="regenera la instantánea completa que lee el canal Web")
     ordenes.add_parser("estado-bolsas", help="el estado del detalle de cada bolsa, para buscar.py --estado")
+    ordenes.add_parser("migrar-bolsas", help="pasa las fichas de OCC por script de 06 a bolsas por navegador")
     a = ap.parse_args()
     if a.copia is not None:
         if not os.path.isdir(a.copia):
@@ -1666,6 +1689,8 @@ def main():
         res = informe(esquema, a.busqueda_id)
     elif a.orden == "estado-bolsas":
         res = estado_bolsas(esquema)
+    elif a.orden == "migrar-bolsas":
+        res = migrar_bolsas()
     elif a.orden == "instantanea":
         res = guardar_instantanea(instantanea(esquema, abrir(esquema)[1]))
     else:

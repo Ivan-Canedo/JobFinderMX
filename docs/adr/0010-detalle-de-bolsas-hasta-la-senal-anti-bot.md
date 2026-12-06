@@ -15,3 +15,5 @@ Retroceder ante la señal no es evadirla. Reintentar de inmediato, cambiar de IP
 - El volumen de detalle es pequeño porque la tarjeta filtra antes: en la simulación, 86 vacantes dieron 5 candidatas.
 - Una vacante de bolsa se registra al verse en el listado, sin evaluación; la siguiente ejecución completa su detalle. Las vacantes sin evaluación son la lista de pendientes, sin estado aparte.
 - En Code en la nube, un bloqueo de detalle o de listado sigue el patrón de `IpBloqueada`: la bolsa queda como no revisada y se busca en Code local.
+
+**Reemplazado en parte por el ADR 0017:** el agente puede recorrer el listado de una bolsa con su navegador cuando el titular lo pide, y el reto que aparece al entrar lo resuelve el titular. Esta decisión sigue rigiendo al script.

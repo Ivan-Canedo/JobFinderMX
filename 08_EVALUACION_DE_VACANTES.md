@@ -1,6 +1,6 @@
 # 08 — Evaluación de vacantes
 
-**Versión:** 1.14 — 2026-11-30 — Comparar una oferta (EVAL-OFERTA): si el paso 4 de `/configurar` dejó pendiente el paquete actual, el agente lo llena la primera vez que el titular pide comparar una oferta.
+**Versión:** 1.15 — 2026-12-05 — Vacantes de bolsa sin detalle: el detalle lo lee el agente con su navegador, con el tope de cada pedido, y no el script hasta una señal anti-bot (EVAL-FLUJO).
 **Estado:** método de la plantilla. Las condiciones salen de 04 y las familias de 05; queda listo con el paso 5 de `/configurar` (Habilidades y roles).
 **Evaluaciones vigentes desde:** 1.0. Sube a la versión nueva solo si el cambio altera la clasificación de requisitos, las categorías, la elección de núcleos, la cobertura o las condiciones. Un cambio en la fórmula del nivel o en los pesos no lo sube, porque la herramienta recalcula las estrellas desde `nucleos` (EVAL-ENCAJE). Un cambio de 04 tampoco: lo cubre la regla de EVAL-REGISTRO.
 
@@ -42,7 +42,7 @@ Comparar los requisitos y condiciones de una vacante con la trayectoria y las pr
 
 No se gastan preguntas ni detalle en vacantes que el titular no pidió.
 
-**Vacantes de bolsa sin detalle:** de una bolsa de empleo, la descripción solo está en el detalle de cada vacante, que el script pide hasta la primera señal anti-bot (07/BUS-BOLSAS). Una vacante cuyo detalle sigue pendiente queda registrada sin evaluación: sin descripción no hay requisitos ni encaje. La tabla la muestra como «Falta el detalle» (EVAL-INFORME) hasta que una búsqueda posterior lea su detalle y se evalúe.
+**Vacantes de bolsa sin detalle:** de una bolsa de empleo, la descripción solo está en el detalle de cada vacante, que el agente lee con su navegador solo para las que el script pone en `por_leer`, hasta un tope por pedido (07/BUS-BOLSAS). Una vacante cuyo detalle sigue pendiente queda registrada sin evaluación: sin descripción no hay requisitos ni encaje. La tabla la muestra como «Falta el detalle» (EVAL-INFORME) hasta que una búsqueda posterior lea su detalle y se evalúe.
 
 - **Exclusión desde la tarjeta:** antes de esperar el detalle, se revisan las condiciones que ya muestra la tarjeta: el tipo de puesto en el título, la ubicación y el sueldo literal (`sueldo_literal`). Si una no cumple, la vacante se registra `Excluida` con la observación del listado, el texto literal de la tarjeta y sin requisitos, y ya no sale como pendiente. Lo que la tarjeta no muestra queda para el detalle.
 - **Una dudosa conservada** se evalúa como cualquier otra cuando llega su detalle, aunque resulte poco relacionada: sus núcleos lo reflejan.

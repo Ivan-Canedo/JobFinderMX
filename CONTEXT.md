@@ -115,8 +115,16 @@ Una corrida que prueba términos de búsqueda nuevos en una bolsa de empleo y so
 _Avoid_: búsqueda de prueba
 
 **Búsqueda**:
-Recorrer el listado de vacantes de una o varias empresas en sus portales, o de una bolsa de empleo, filtrarlas, evaluarlas y registrarlas. Solo se hace en el canal Code.
+Recorrer el listado de vacantes de una o varias empresas en sus portales, o de una bolsa de empleo, filtrarlas, evaluarlas y registrarlas. Solo se hace en el canal Code. La hace el script de búsqueda, salvo la búsqueda con navegador.
 _Avoid_: comprobación, consulta
+
+**Búsqueda con navegador**:
+Una búsqueda en una bolsa de empleo que el agente hace con su navegador, porque la bolsa no deja pasar al script. Solo se hace cuando el titular la pide para esa bolsa, nunca como parte de otra búsqueda, y solo en Code local.
+_Avoid_: búsqueda asistida, recorrido manual, scraping
+
+**Navegador del agente**:
+El navegador que el agente controla en Code local: uno propio, sin las cuentas del titular, o el Chrome del titular, con sus cuentas abiertas.
+_Avoid_: Claude in Chrome (es solo uno de ellos), headless (ese lo correría un script)
 
 **Comprobación puntual**:
 Leer el anuncio oficial de una vacante, o de unas pocas que el titular nombra, sin recorrer ningún listado. Se hace en cualquier canal; desde Web, lo que se quiera conservar va en una nota para Code.
