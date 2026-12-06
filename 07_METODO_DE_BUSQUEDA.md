@@ -1,6 +1,6 @@
 # 07 — Método de búsqueda
 
-**Versión:** 1.19 — 2026-12-06 — Una bolsa busca cada grupo de la región una sola vez, en su división, y no en cada forma de sus `divisiones` ni en cada localidad; un grupo de país completo deja fuera a los demás de su país, y uno con `nombres` sin división hace fallar la bolsa (BUS-ACCESO-CODE, BUS-BOLSAS).
+**Versión:** 1.20 — 2026-12-06 — Una remota en el alcance con región `Indeterminada` no pide su decisión de región al importar, como no sale en pantalla, y su motivo lo dice (BUS-REGISTRO).
 **Estado:** método de la plantilla. Queda listo con la región de 04 y las fichas de 06, en el paso 7 de `/configurar` (Empresas).
 
 ## BUS-ALCANCE — Responsabilidad
@@ -272,7 +272,7 @@ Si la herramienta rechaza la entrada, no escribe nada y dice todos los errores: 
 }
 ```
 
-- **`revisar`:** una decisión por cada vacante que nombra una línea «revisar ubicación» (`region_relacionada` con `motivo_region`): una por cada ID de una línea agrupada, y una sola por vacante aunque salga en dos líneas y por cada «revisar vigencia» (`estado_vigencia` con `motivo`, según BUS-VIGENCIA). Cada vacante se nombra como en su línea: por su Job ID o, sin él, por su URL. Una requisición con varias publicaciones (su línea «revisar» lo dice) se registra como una sola vacante, con todas sus ubicaciones, y pide su región. Una decisión también corrige una vacante sin línea «revisar», por ejemplo con la vigencia que se vio en su detalle.
+- **`revisar`:** una decisión por cada vacante que nombra una línea «revisar ubicación» (`region_relacionada` con `motivo_region`): una por cada ID de una línea agrupada, y una sola por vacante aunque salga en dos líneas y por cada «revisar vigencia» (`estado_vigencia` con `motivo`, según BUS-VIGENCIA). Cada vacante se nombra como en su línea: por su Job ID o, sin él, por su URL. Una requisición con varias publicaciones (su línea «revisar» lo dice) se registra como una sola vacante, con todas sus ubicaciones, y pide su región. Una decisión también corrige una vacante sin línea «revisar», por ejemplo con la vigencia que se vio en su detalle. Una remota en el alcance (Modalidad) no pide su región aunque sea `Indeterminada`: `importar` la registra así, con «región Indeterminada: remota en el alcance del remoto» en su motivo.
 - **«revisar título»** (una dudosa de bolsa, 05/HAB-TERMINOS): `titulo` con `motivo_titulo`, con el valor que decida el titular: `Conservar` la registra y `Descartar` la deja fuera, sin pedir sus demás decisiones. El motivo de conservarla queda en su observación.
 - **Líneas «revisar» de una empresa,** como un filtro que el portal no ofrece: `importar` las copia a la cobertura. Lo que dejan sin revisar va en `no_revisado_pendientes`.
 - **`[FALLO]`:** cada empresa que falló se nombra, por su EMP-ID, en `no_revisado_pendientes`, y cada bolsa, por su BOL-ID. Una que falló por un bloqueo de Code en la nube (BUS-ACCESO-CODE) se nombra con el motivo, por ejemplo «EMP-ID: apply.workable.com bloquea las IP de Code en la nube; buscar en Code local».

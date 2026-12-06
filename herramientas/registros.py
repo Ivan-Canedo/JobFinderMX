@@ -608,7 +608,8 @@ def nombre_en_buscar(v):
 def listadas(r):
     """{nombre en buscar.py: (vacante, sus líneas «revisar»)} de una empresa o una bolsa de la salida: las de la
     región y las remotas de fuera. Las publicaciones de una misma requisición (mismo nombre) son una sola vacante, con
-    todas sus ubicaciones y las líneas «revisar» de todas."""
+    todas sus ubicaciones y las líneas «revisar» de todas. Si sus regiones no coinciden, la de la primera no vale para
+    todas: piden su región aunque ninguna la pida sola (07/BUS-REGISTRO)."""
     vacantes = {}
     for v in r["vacantes"] + r["remotas_fuera_de_region"]:
         nombre = nombre_en_buscar(v)
@@ -621,17 +622,32 @@ def listadas(r):
         primera["ubicacion_literal"] = " | ".join(dict.fromkeys(u for u in ubicaciones if u))
         for columna, linea in por_revisar(v).items():
             lineas[columna] = f"{lineas[columna]} · {linea}" if columna in lineas else linea
+        if v["region_relacionada"] != primera["region_relacionada"] and "region_relacionada" not in lineas:
+            lineas["region_relacionada"] = (f"revisar ubicación: {primera['ubicacion_literal']}; publicaciones con "
+                                            "regiones distintas")
     return vacantes
 
 
+def es_remota(v):
+    """Si la modalidad o, sin ella, la ubicación de una vacante de la salida dicen remoto, como modalidad_remota() de
+    buscar.py; una contradicción entre las dos ya trae su nota «revisar»."""
+    remoto = r"(?<![^\W_])(?:remot[eoa]s?|teletrabajo)(?![^\W_])"
+    texto = v["modalidad_literal"] if v["modalidad_literal"] not in ("", "No publicado") else v["ubicacion_literal"]
+    return re.search(remoto, texto.casefold()) is not None
+
+
 def por_revisar(v):
-    """Las líneas «revisar» de una vacante que piden decisión, {columna decidible: línea}, con las mismas condiciones
-    de buscar.py, que en pantalla agrupa las de ubicación por ubicación literal. Una dudosa de bolsa pide su título."""
+    """Las líneas «revisar» de una vacante que piden decisión, {columna decidible: línea}. Pide su región, como
+    «revisar ubicación» de imprimir_revisar() de buscar.py, la vacante con ubicaciones por revisar o sin ubicación
+    publicada; también la que trae notas «revisar», que en pantalla salen aparte, como «revisar: …». Una remota en el
+    alcance sin notas no la pide aunque su región sea Indeterminada, porque ya se acepta (07, «Modalidad»); otra
+    Indeterminada, sí. Una dudosa de bolsa pide su título."""
     lineas = {}
     if v.get("clasificacion_titulo") == "dudosa":
         lineas["titulo"] = (f"revisar título: «{v['titulo']}» trae las palabras de «{v.get('termino_en_titulo', '')}», "
                             "pero ninguna frase de titulos de 05/HAB-TERMINOS")
-    if v["ubicaciones_por_revisar"] or v["region_relacionada"] == "Indeterminada" or v.get("revisar"):
+    if (v["ubicaciones_por_revisar"] or not v["ubicacion_literal"] or v.get("revisar")
+            or v["region_relacionada"] == "Indeterminada" and not es_remota(v)):
         notas = [v["ubicacion_literal"]] + list(v.get("revisar") or [])
         lineas["region_relacionada"] = "revisar ubicación: " + "; ".join(n for n in notas if n)
     if v["estado_vigencia"] != "Confirmada abierta" or "detalle no consultado" in v["motivo"]:
@@ -914,6 +930,8 @@ def importar(esquema, salida, decisiones):
             if "region_relacionada" in elegidas:
                 fila["region_relacionada"], porque = elegidas["region_relacionada"]
                 motivo += f"; región {fila['region_relacionada']}: {porque}"
+            elif fila["region_relacionada"] == "Indeterminada" and "region_relacionada" not in lineas:
+                motivo += "; región Indeterminada: remota en el alcance del remoto"
             observacion_id = next(ids["observaciones"])
             identidad = identidades(fila)[:1]
             encontrada = por_identidad.get(identidad[0]) if identidad else None

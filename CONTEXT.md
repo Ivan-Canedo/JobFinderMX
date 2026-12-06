@@ -152,6 +152,10 @@ _Avoid_: metrópoli (es la categoría oficial, no lo que dice el titular), área
 Desde qué países acepta el titular vacantes remotas: ninguno, los de `remoto.paises` o cualquiera.
 _Avoid_: región remota
 
+**Remota en el alcance**:
+Una vacante remota cuya ubicación cae en el alcance del remoto. Se acepta como remota: no tiene ubicaciones por revisar ni pide decisión de región, aunque su región sea `Indeterminada`.
+_Avoid_: remota aceptada, remota indeterminada
+
 **Ubicación por revisar**:
 Una ubicación que puede estar en la región o en el alcance del remoto sin que el script pueda decidirlo. Sale en una línea «revisar» y nunca se descarta.
 _Avoid_: ubicación dudosa, indeterminada (ese es un valor de `region_relacionada` en 11)

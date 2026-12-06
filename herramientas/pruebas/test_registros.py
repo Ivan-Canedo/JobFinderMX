@@ -1836,7 +1836,7 @@ class ImportarBolsaPorNavegador(CopiaFicticia):
     def buscar(self, *listados, detalles=None, corte_detalle=None, fecha_hora="2026-12-05 10:30", explorar=()):
         """Corre buscar.py de la copia, sin red, con un archivo de extracción de esos listados y detalles, y con
         --explorar si se dan términos; devuelve la ruta de su salida, con la fecha_hora dada para que cada búsqueda
-        sea distinta."""
+        sea distinta. Sus líneas de pantalla quedan en self.pantalla."""
         extraccion = {"formato": "extraccion-bolsa", "version": 1, "bolsa_id": "BOL-01", "copia": str(self.dir),
                       "fecha_hora": fecha_hora, "listados": list(listados), "detalles": detalles or {},
                       "corte_detalle": corte_detalle}
@@ -1848,6 +1848,7 @@ class ImportarBolsaPorNavegador(CopiaFicticia):
                             "--salida", str(salida), *(("--explorar", *explorar) if explorar else ())],
                            capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
+        self.pantalla = r.stderr
         datos = json.loads(salida.read_text(encoding="utf-8"))
         datos["fecha_hora"] = fecha_hora
         salida.write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
@@ -1941,6 +1942,106 @@ class ImportarBolsaPorNavegador(CopiaFicticia):
                                   fecha_hora="2026-12-07 10:30"))
         self.assertIn("BOL-01, contra BUS-0001: nuevos ninguno; ya conocidos VAC-0001; no observados esta vez, sin "
                       "declararlos cerrados: VAC-0002", self.leer("busquedas")[-1]["comparacion_anterior"])
+
+    def test_una_remota_en_el_alcance_con_region_indeterminada_no_pide_decision_al_importar(self):
+        """Como en la pantalla de buscar.py (07, «Modalidad»): una remota en el alcance cuya ubicación solo nombra la
+        división o el país no sale como «revisar ubicación» ni pide su región al importar."""
+        test_buscar.CopiaFicticia.escribir(self, test_buscar.modulo_04(
+            preferencias([grupo("XA", ["Estado A"], ["Ciudad A1"])], alcance="paises", paises_remoto=["XA"])))
+        tarjeta = test_buscar.tarjeta_nav
+        salida = self.buscar(
+            test_buscar.listado_nav("analista de datos", None, tarjeta("201", "Analista de datos", "Estado A"),
+                                    tarjeta("202", "Analista de datos Sr.", "País A"), remoto=True),
+            test_buscar.listado_nav("analista de datos", "Estado A",
+                                    tarjeta("203", "Analista de datos Jr.", "Ciudad A1, Estado A")))
+        self.assertNotIn("revisar ubicación", self.pantalla)
+        self.importar(salida)
+        vacantes = {v["job_id"]: v for v in self.leer("vacantes")}
+        self.assertEqual({j: v["region_relacionada"] for j, v in vacantes.items()},
+                         {"201": "Indeterminada", "202": "Indeterminada", "203": "Dentro"})
+        job_id = {v["vacante_id"]: j for j, v in vacantes.items()}
+        motivos = {job_id[o["vacante_id"]]: o["motivo"] for o in self.leer("observaciones")}
+        for j in ("201", "202"):
+            self.assertIn("; región Indeterminada: remota en el alcance del remoto", motivos[j])
+        self.assertNotIn("región", motivos["203"])
+
+    def test_las_ubicaciones_que_salen_como_revisar_en_pantalla_piden_su_decision_al_importar(self):
+        """La otra mitad de la paridad con buscar.py: una ubicación por revisar y una vacante sin ubicación publicada
+        salen como «revisar ubicación» y piden su región; con ella, se registran con el motivo decidido."""
+        tarjeta = test_buscar.tarjeta_nav
+        salida = self.buscar(test_buscar.listado_nav("analista de datos", "Estado A",
+                                                     tarjeta("301", "Analista de datos", "Estado A"),
+                                                     tarjeta("302", "Analista de datos Jr.", "")))
+        self.assertIn("revisar ubicación: Estado A (1 vacante: 301)", self.pantalla)
+        self.assertIn("revisar ubicación: sin ubicación publicada (1 vacante: 302)", self.pantalla)
+        decisiones = self.sesion / "sin_decision.json"
+        decisiones.write_text(json.dumps({"solicitud_alcance": "BOL-01", "recursos_versiones": "07 v1.16",
+                                          "no_revisado_pendientes": "Ninguno", "revisar": {"BOL-01": {}}}),
+                              encoding="utf-8")
+        r = self.correr("importar", str(salida), str(decisiones))
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("BOL-01, 301: falta la decisión de la línea «revisar ubicación: Estado A»", r.stderr)
+        self.assertIn("BOL-01, 302: falta la decisión de la línea «revisar ubicación", r.stderr)
+        decidida = {"region_relacionada": "Dentro", "motivo_region": "el anuncio dice Ciudad A1"}
+        self.importar(salida, {"301": decidida, "302": decidida})
+        self.assertEqual([v["region_relacionada"] for v in self.leer("vacantes")], ["Dentro", "Dentro"])
+        for o in self.leer("observaciones"):
+            self.assertIn("; región Dentro: el anuncio dice Ciudad A1", o["motivo"])
+            self.assertNotIn("remota en el alcance", o["motivo"])
+
+    def remota_en_el_alcance(self):
+        """La salida de una búsqueda con la remota en el alcance 201, Indeterminada por «Estado A», y la región de 04
+        con remoto desde XA."""
+        test_buscar.CopiaFicticia.escribir(self, test_buscar.modulo_04(
+            preferencias([grupo("XA", ["Estado A"], ["Ciudad A1"])], alcance="paises", paises_remoto=["XA"])))
+        return self.buscar(test_buscar.listado_nav("analista de datos", None, test_buscar.tarjeta_nav(
+            "201", "Analista de datos", "Estado A"), remoto=True), test_buscar.listado_nav("analista de datos",
+                                                                                         "Estado A"))
+
+    def cambiar_salida(self, salida, cambio):
+        """Reescribe la salida de buscar.py con cambio(resultado de la bolsa), para un caso que hoy no da ninguna
+        fuente."""
+        datos = json.loads(salida.read_text(encoding="utf-8"))
+        cambio(datos["bolsas"][0])
+        salida.write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
+
+    def importar_sin_decisiones(self, salida):
+        decisiones = self.sesion / "sin_decision.json"
+        decisiones.write_text(json.dumps({"solicitud_alcance": "BOL-01", "recursos_versiones": "07 v1.20",
+                                          "no_revisado_pendientes": "Ninguno", "revisar": {"BOL-01": {}}}),
+                              encoding="utf-8")
+        return self.correr("importar", str(salida), str(decisiones))
+
+    def test_una_decision_explicita_de_region_manda_sobre_la_remota_en_el_alcance(self):
+        self.importar(self.remota_en_el_alcance(),
+                      {"201": {"region_relacionada": "Dentro", "motivo_region": "el anuncio dice Ciudad A1"}})
+        self.assertEqual([v["region_relacionada"] for v in self.leer("vacantes")], ["Dentro"])
+        [o] = self.leer("observaciones")
+        self.assertIn("; región Dentro: el anuncio dice Ciudad A1", o["motivo"])
+        self.assertNotIn("remota en el alcance", o["motivo"])
+
+    def test_una_requisicion_con_publicaciones_de_regiones_distintas_pide_su_region(self):
+        """Las publicaciones de una misma vacante se registran juntas (listadas): si una es remota en el alcance y otra
+        está Dentro, la región de la primera no vale para todas, así que se pide (07/BUS-REGISTRO)."""
+        salida = self.remota_en_el_alcance()
+
+        def otra_publicacion(r):
+            r["vacantes"].append(dict(r["vacantes"][0], ubicacion_literal="Ciudad A1, Estado A",
+                                      region_relacionada="Dentro"))
+        self.cambiar_salida(salida, otra_publicacion)
+        r = self.importar_sin_decisiones(salida)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("BOL-01, 201: falta la decisión de la línea «revisar ubicación: Estado A | Ciudad A1, Estado A",
+                      r.stderr)
+
+    def test_una_indeterminada_sin_ubicaciones_por_revisar_que_no_es_remota_pide_su_region(self):
+        """El motivo «remota en el alcance» solo vale para una remota: otra Indeterminada sin ubicaciones por revisar,
+        que hoy no da ninguna fuente, pide su región en lugar de recibirlo."""
+        salida = self.remota_en_el_alcance()
+        self.cambiar_salida(salida, lambda r: r["vacantes"][0].update(modalidad_literal="Presencial"))
+        r = self.importar_sin_decisiones(salida)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("BOL-01, 201: falta la decisión de la línea «revisar ubicación: Estado A»", r.stderr)
 
     def test_estado_bolsas_toma_los_leidos_de_la_forma_vieja_y_de_la_nueva(self):
         """Las búsquedas de OCC por script registraron su detalle con pedidos, freno o bloqueo; siguen contando."""
