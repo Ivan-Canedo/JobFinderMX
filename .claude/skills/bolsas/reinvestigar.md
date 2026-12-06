@@ -1,0 +1,10 @@
+# Volver a investigar una bolsa
+
+Pone al día la ficha de una bolsa que ya está dada de alta. Se pide cuando el titular quiere, o cuando una búsqueda se detuvo porque la ficha ya no casa con el sitio (la dirección ya no lista vacantes, o las tarjetas cambiaron). Los términos de uso no se revisan solos cada cierto tiempo: solo si él lo pide (ADR 0017).
+
+1. **Qué rehacer:** solo lo que el titular pide o lo que dejó de casar con el sitio, entre los puntos de la ficha (06/CAT-BOLSAS): la búsqueda, el listado, el detalle o los hosts. Si una búsqueda se detuvo, ella dice qué parte falló. Si no queda claro, pregúntale qué notó. Dile qué vas a rehacer antes de abrir el navegador.
+2. **Una ficha incompleta** no se reinvestiga: se completa con el alta (`alta.md`), que solo hace lo que le falta.
+3. **Las decisiones se conservan:** la de los términos de uso y la de la sesión siguen como están, con su fecha, y valen para este pedido (SKILL.md, «El navegador»). Si el titular quiere cambiar una, la nueva reemplaza a la anterior, con la fecha de hoy.
+4. **Términos de uso, solo si los pide:** léelos otra vez como en el alta (`alta.md`, «Términos de uso»). Si dicen lo mismo, cambia solo la fecha de lectura. Si cambió lo que dicen de agentes y bots, dale el aviso del alta con la cita nueva y pídele que vuelva a decidir; si decide quedarse solo con las alertas, ofrécele retirar la bolsa (`retirar.md`) antes de seguir.
+5. **Investigación:** la de `alta.md` («Investigación con el navegador»), solo en los puntos de este pedido, con un término de sus términos de búsqueda y un lugar de su región. Cada punto comprobado reemplaza al anterior en la ficha. Un captcha o un bloqueo la corta: lo comprobado se queda, y lo que no alcanzó se marca «pendiente», así que la ficha queda incompleta hasta que el alta lo complete.
+6. **Cierre:** la ficha sube de versión con la fecha de hoy, en su primera línea y en su fila de CAT-BOLSAS, y pasa la comprobación sin red del alta (`alta.md`, «Cierre», punto 2). Dile en pocas líneas qué cambió en la bolsa. Las versiones de los módulos, como en SKILL.md, «Al cerrar».

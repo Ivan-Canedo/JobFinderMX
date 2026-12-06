@@ -1,6 +1,6 @@
 # 06 — Empresas objetivo y fichas
 
-**Versión:** 1.12 — 2026-12-05 — CAT-BOLSAS: toda bolsa es por navegador; sale la sección de la bolsa que el script leía por su cuenta, y una ficha de una copia anterior se migra con `registros.py migrar-bolsas`.
+**Versión:** 1.13 — 2026-12-05 — CAT-BOLSAS: «Ficha de una bolsa», con sus siete puntos y cuándo está incompleta; la skill `/bolsas` da de alta, vuelve a investigar y retira las bolsas, y la línea «Retiradas» guarda los IDs que no se reutilizan.
 **Estado:** plantilla sin empresas. Las agrega el paso 7 de `/configurar` (Empresas), cada una con su ficha y la configuración de su plataforma de reclutamiento.
 
 ## CAT-EMPRESAS — Catálogo
@@ -183,11 +183,13 @@ Lo que pone cada plataforma en el bloque de configuración de una ficha y cómo 
 | ID | Bolsa | Versión de ficha | Fecha de comprobación |
 | --- | --- | --- | --- |
 
+**Retiradas:** ninguna.
+
 Una bolsa de empleo es un sitio donde los empleadores publican sus vacantes y donde se postula; un agregador no lo es (07/BUS-REGLAS). Se busca por término de búsqueda (05/HAB-TERMINOS) y lugar (04/PREF-UBICACION), no por empresa.
 
-- **Una bolsa = una fila + una ficha** `## BOL-<##> — <Nombre de la bolsa>` en este archivo, con IDs que no se reutilizan (`BOL-01`, `BOL-02`…).
+- **Una bolsa = una fila + una ficha** `## BOL-<##> — <Nombre de la bolsa>` en este archivo, con IDs que no se reutilizan (`BOL-01`, `BOL-02`…). La skill `/bolsas` las da de alta, las vuelve a investigar y las retira. Al retirar una, su fila y su ficha salen, sus vacantes se quedan en los registros y su ID pasa a la línea **Retiradas**, con su nombre y la fecha, para que ninguna bolsa nueva lo vuelva a usar.
 - **Toda bolsa es por navegador:** el agente la recorre con su navegador solo cuando el titular la pide, y el script recibe lo que leyó en un archivo de extracción, sin tocar la red (07/BUS-ACCESO-CODE, ADR 0017). El script no lee ninguna bolsa por su cuenta. La búsqueda normal no la recorre: la salta y lo dice en una línea.
-- **La ficha solo lleva la bolsa:** su primera línea dice `**Ficha <versión>** — comprobada el <fecha>.`, y su `### Configuración` lleva el bloque que lee el script. Nada del perfil: los términos van en 05 y los lugares en 04.
+- **La ficha solo lleva la bolsa:** su primera línea dice `**Ficha <versión>** — comprobada el <fecha>.`, y su `### Configuración` lleva el bloque que lee el script (abajo). Nada del perfil: los términos van en 05 y los lugares en 04. El resto de la ficha, en «Ficha de una bolsa».
 
   ```json
   {
@@ -207,7 +209,21 @@ Una bolsa de empleo es un sitio donde los empleadores publican sus vacantes y do
   `pausa`, `paginas` y `detalles` solo van si difieren de los de la plantilla. Si `pausa` no es un número mayor que 0, o `paginas` o `detalles` no son un entero desde 1, la bolsa sale como `[FALLO]`.
 
 - **Ficha de una copia anterior a la v3.3:** el `adaptador` de la bolsa que el script leía por su cuenta deja la bolsa como `[FALLO]` con el mensaje que dice cómo pasarla a bolsa por navegador: `registros.py migrar-bolsas` (11/REG-LOCAL).
-- **Comprobación:** al dar de alta una bolsa, se puede correr una exploración de términos solo en ella, con los términos de 05/HAB-TERMINOS (07/BUS-BOLSAS). La bolsa no debe salir como `[FALLO]`; la exploración no se registra.
+- **Comprobación:** al terminar el alta, el script corre con un archivo de extracción sin listados, sin tocar la red: la bolsa no debe salir como `[FALLO]`, y sus líneas «revisar» dan las consultas de cada búsqueda. Después, el alta ofrece una exploración de términos como un pedido aparte y opcional (07/BUS-BOLSAS); la exploración no se registra.
+
+### Ficha de una bolsa
+
+Lo que la búsqueda con navegador necesita de la bolsa, escrito una sola vez por el alta de `/bolsas`. Lo no comprobado dice «pendiente». Después de `### Configuración` van estas subsecciones, en este orden:
+
+1. **`### Búsqueda`:** la URL de búsqueda, con dónde van el término y el lugar y cómo los escribe, y lo que agregan sus filtros de trabajo remoto y de fecha de publicación. Si la bolsa no tiene uno de esos filtros, lo dice.
+2. **`### Listado`:** cómo se reconoce una tarjeta en el texto de la página y de dónde sale cada dato (título, empresa, lugar, sueldo, fecha de publicación y enlace al anuncio), dónde publica el total si lo publica, cómo se pasa de página y cómo se sabe que ya no hay más.
+3. **`### Detalle`:** dónde está el ID de la vacante, en la URL de su anuncio y en la página, para comprobar que es la de la tarjeta, y dónde trae su fecha, su lugar y su sueldo si los trae.
+4. **`### Términos de uso`:** el enlace a los términos y condiciones de uso, la fecha en que se leyeron y la cita literal sobre agentes, robots o extracción automática, o «no dicen nada sobre agentes ni bots».
+5. **Decisión sobre los términos,** en la misma subsección: `**Decisión del titular:** buscar con el navegador del agente — <fecha>.` Si decide quedarse solo con las alertas por correo, la bolsa no se da de alta.
+6. **`### Sesión`:** `**Decisión del titular:**` «Sin sesión», con el navegador o el perfil que se usa, o «Con su sesión», con los riesgos explicados (la cuenta, sus datos en las capturas y los anuncios maliciosos), y la fecha.
+7. **`### Hosts`:** los dominios que abre la búsqueda: el del listado y el del detalle, si es otro.
+
+**Ficha incompleta:** le falta la decisión 5 o la 6, o alguno de los puntos 1 a 3 dice «pendiente» o no está. Una ficha incompleta no se busca: antes de buscar en ella, el agente completa lo que falta con el alta de `/bolsas`, con sus avisos. Así se cubren un alta que no terminó y la ficha de una copia anterior a la v3.3.
 
 ## FICHA-PLANTILLA — Contenido de cada ficha
 
