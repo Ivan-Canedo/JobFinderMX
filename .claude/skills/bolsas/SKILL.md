@@ -25,7 +25,7 @@ Este archivo es el índice: lleva lo que se revisa antes de cualquier pedido, la
 
 ## Reglas de todos los pedidos
 
-- **Lenguaje:** las de `/configurar` («Lenguaje de lo que le dices al titular», `.claude/skills/configurar/SKILL.md`): sin IDs, nombres de archivo ni JSON. La bolsa se nombra por su nombre.
+- **Lenguaje:** las de `/configurar` («Lenguaje de lo que le dices al titular», `.claude/skills/configurar/SKILL.md`): todo en español, aunque la bolsa o el script estén en inglés, incluidos los mensajes cortos de avance y la descripción de cada comando, y sin IDs, nombres de archivo ni JSON. La bolsa se nombra por su nombre.
 - **El navegador:** usa el que no tenga las cuentas del titular cuando lo hay, como un navegador integrado al agente. Si solo tienes el Chrome del titular, trabaja en un perfil aparte, sin sus cuentas, salvo que la ficha diga que decidió usar su sesión (06/CAT-BOLSAS, punto 6). Si la ficha dice «sin sesión» y ves la sesión del titular iniciada en la bolsa, detente y díselo.
 - **Lo que no se hace en la bolsa:** no inicies sesión, no te postules, no envíes formularios ni mensajes y no edites nada. Lo único que escribes en el sitio es lo que va en su buscador de vacantes.
 - **Una página a la vez:** sin pestañas en paralelo y con una pausa fija entre una página y otra, siempre la misma: 5 segundos, o los que diga `pausa` en la ficha: variarla para parecer una persona sería camuflaje (ADR 0017). Lee las páginas como texto; una captura, solo si el texto no basta.

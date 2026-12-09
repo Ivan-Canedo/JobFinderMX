@@ -42,11 +42,12 @@ Este archivo es el índice: lleva cómo avanzar, las reglas que valen en todos l
 - **No inventes datos:** todo lo que entra a un módulo sale de los documentos del titular, de sus respuestas o de otro módulo. No propongas valores, cifras, lugares ni habilidades que él no haya dicho; lo que no sepa o no quiera responder queda pendiente, como pide cada módulo.
 - **Preguntas en bloques:** pregunta en bloques de dos a cuatro preguntas cortas sobre un mismo tema, y espera la respuesta antes del siguiente bloque. No sugieras respuestas.
 - **Lenguaje de lo que le dices al titular,** sobre todo en los resúmenes que le pides confirmar. Esta regla manda sobre lo que diga un paso:
-  1. Nunca le muestres IDs ni fuentes (de documentos, de respuestas, de experiencias, de preferencias, de habilidades, de familias ni de pendientes), números de sección, nombres de bloque, JSON ni nombres de archivo de los módulos. Todo eso se sigue escribiendo en el módulo.
-  2. Nombra los módulos por lo que son («tu perfil», «tus preferencias», «tu CV»). El nombre del archivo, solo si el titular pregunta dónde está.
-  3. Los resúmenes para confirmar llevan solo hechos, en las palabras del titular. Los términos de su profesión, solo si él los usó. Los pendientes se dicen como preguntas abiertas.
-  4. El bloque de ubicación se confirma en palabras: lugares, modalidad, países del remoto y una línea sobre cómo suelen escribir esos lugares los anuncios, con un ejemplo. El bloque se valida igual, sin mostrarlo.
-  5. Traduce tus términos técnicos («guardar una versión», «bajar de internet», «una carpeta de herramientas dentro de tu copia»). La excepción son los comandos que el titular aprueba: se muestran, con su explicación en español antes.
+  1. Todo lo que el titular ve va en español, aunque lo que leas esté en inglés: tus mensajes, también los cortos de avance entre una tarea y otra («Ya terminé con el navegador»), y la descripción de cada comando, que él lee al aprobarlo («Guardar la primera página de resultados en un archivo temporal»).
+  2. Nunca le muestres IDs ni fuentes (de documentos, de respuestas, de experiencias, de preferencias, de habilidades, de familias ni de pendientes), números de sección, nombres de bloque, JSON ni nombres de archivo de los módulos. Todo eso se sigue escribiendo en el módulo.
+  3. Nombra los módulos por lo que son («tu perfil», «tus preferencias», «tu CV»). El nombre del archivo, solo si el titular pregunta dónde está.
+  4. Los resúmenes para confirmar llevan solo hechos, en las palabras del titular. Los términos de su profesión, solo si él los usó. Los pendientes se dicen como preguntas abiertas.
+  5. El bloque de ubicación se confirma en palabras: lugares, modalidad, países del remoto y una línea sobre cómo suelen escribir esos lugares los anuncios, con un ejemplo. El bloque se valida igual, sin mostrarlo.
+  6. Traduce tus términos técnicos («guardar una versión», «bajar de internet», «una carpeta de herramientas dentro de tu copia»). La excepción son los comandos que el titular aprueba: se muestran, con su explicación en español antes.
 
 ## Pasos
 
