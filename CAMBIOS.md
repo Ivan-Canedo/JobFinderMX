@@ -2,6 +2,22 @@
 
 Qué trae cada versión de la plantilla y qué hace `/actualizar` en la copia al llegar a ella. Lo escribe el mantenedor (`CONTRIBUTING.md`, «Versión de la plantilla»); en la copia no se edita.
 
+## v3.3 — 2026-12-08
+
+### Qué cambió
+
+- Las bolsas de empleo, como OCC Mundial, se buscan ahora con el navegador del agente, que las lee como las leerías tú, y solo cuando lo pides: escribe `/bolsas`, o pide «busca en» y el nombre de la bolsa, en Code local, en tu computadora, una bolsa a la vez. Antes de empezar te dice el tamaño del pedido, porque gasta más de tu plan que buscar en tus empresas. Code en la nube y el canal Web no buscan en bolsas.
+- `/bolsas` también da de alta una bolsa (lee sus términos de uso y te avisa antes de usarla), prueba palabras de búsqueda en ella, la vuelve a investigar y la retira. `/configurar` te la ofrece en el paso de empresas.
+- La búsqueda normal ya no toca las bolsas: recorre tus empresas y termina con una línea que te recuerda las bolsas que tienes.
+- Una bolsa busca cada lugar de tu región una sola vez, en su estado, y no en cada forma en que lo escriben los anuncios («Ciudad de México», «CDMX»…). Por eso, y porque cambió la forma de leerla, la primera búsqueda en una bolsa después de actualizar sale sin una búsqueda anterior con qué compararse.
+- Al registrar una bolsa, las vacantes de título dudoso salen en una lista numerada con lo que te propone el agente para cada una, y solo le dices las excepciones. Y una vacante remota de un país donde aceptas trabajo remoto ya no te pide decidir si es de tu región.
+
+### En la copia
+
+1. **Bolsas que el script leía por su cuenta (automática):** corre `.venv/bin/python -I herramientas/registros.py migrar-bolsas` (en Windows, `.venv\Scripts\python.exe`). Pasa a bolsa por navegador la ficha de cada bolsa de 06/CAT-BOLSAS que el script leía, como OCC Mundial, sin tocar el resto de 06 ni el archivo de registros: las vacantes ya registradas conservan su estado. Da las bolsas que cambió; si no hay ninguna, no edita nada. Si cambió alguna, dile al titular en una línea que su bolsa sigue en su catálogo y que la primera vez que la pida con `/bolsas` se completa su alta. No retoma ningún paso: las filas de 06 y 07 conservan su estado y su siguiente paso.
+2. **Nombre oficial primero (automática):** si el bloque de 04/PREF-UBICACION tiene grupos en `localidades`, revisa la lista `divisiones` de cada uno. Si su primera forma es una abreviatura, como «CDMX», y el nombre oficial de esa división, como «Ciudad de México», está más abajo en la lista, súbelo al primer lugar sin cambiar nada más: con esa forma se busca el grupo en una bolsa (PREF-UBICACION). Si reordenaste alguno, dile al titular en una línea cuáles. No cambia qué vacantes son de su región, porque cualquier forma de la lista coincide, y no retoma ningún paso.
+3. **División de cada grupo (con el titular):** solo si 06/CAT-BOLSAS tiene alguna bolsa. Una bolsa busca cada grupo de `localidades` de su país por el nombre oficial de su división, salvo que la región acepte todo ese país. Revisa en 04/PREF-UBICACION los grupos del país de cada bolsa: el que tiene `nombres` y la lista `divisiones` vacía hace fallar la búsqueda en esa bolsa, y el que solo tiene abreviaturas en `divisiones`, como «CDMX», la busca con la abreviatura. Por cada uno, pregúntale al titular en qué estado o división están esas localidades, o cuál es el nombre oficial de la abreviatura, y agrégalo al primer lugar de `divisiones` con su `PREF-U##` (04/PREF-FUENTES). No lo pongas tú sin preguntarle. Si ningún grupo lo necesita, la acción termina sin editar módulos. Retoma el paso 4 (Preferencias) en la fila de 04 de ESTADO hasta terminar; luego la fila vuelve a su siguiente paso.
+
 ## v3.2 — 2026-11-30
 
 ### Qué cambió
