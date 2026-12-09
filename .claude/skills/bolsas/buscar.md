@@ -58,7 +58,11 @@ Con las reglas de SKILL.md: una página a la vez, con la pausa fija entre una y 
 
 Desde aquí, como una búsqueda normal: los pasos 4 a 10 de 07/BUS-PASOS, con la salida de la última vuelta, y en `recursos_versiones` las versiones de su paso 2, con la de la ficha de la bolsa.
 
-1. **Decisiones:** el archivo de decisiones de 07/BUS-REGISTRO. Cada línea «revisar título» es una dudosa: muéstrale su título y pregúntale si la conserva. Las de ubicación y vigencia, como en una búsqueda normal. Si la bolsa se cortó, el corte ya va en su cobertura; si la ficha dejó de casar, lo que faltó va en `no_revisado_pendientes`.
+1. **Decisiones:** el archivo de decisiones de 07/BUS-REGISTRO. Las de ubicación y vigencia, como en una búsqueda normal. Si la bolsa se cortó, el corte ya va en su cobertura; si la ficha dejó de casar, lo que faltó va en `no_revisado_pendientes`. Cada línea «revisar título» es una dudosa, y todas se le presentan juntas, sean pocas o muchas:
+   - **Una lista numerada en tu mensaje,** no preguntas de opciones agrupadas en bloques: cada dudosa en una línea, con su título y su empresa, tu propuesta (conservarla o descartarla) y su razón en pocas palabras. Por ejemplo: «3. Analista de bases de datos (Empresa X): conservar, es de bases de datos».
+   - **Decisión anterior:** si su ID ya está en `estado.json`, en cualquiera de sus dos listas, la conservó en una búsqueda anterior de esta bolsa: propón conservarla otra vez y dilo, como «la conservaste la vez pasada». Las que descartó antes no quedan registradas, así que no digas que ya las descartó.
+   - **Su respuesta:** le pides solo las excepciones a tu propuesta, como «conserva la 3 y la 7» o «descarta la 5»; si no cambia ninguna, vale la propuesta.
+   - **Antes de registrar,** le muestras la lista final de las que se conservan y las que se descartan, y esperas a que la confirme.
 2. **Importar** (07/BUS-REGISTRO). Las vacantes sin detalle se registran con su tarjeta y quedan pendientes.
 3. **Encaje:** evalúa con 08 las relacionadas cuyo anuncio leíste en este pedido. Las que siguen sin detalle no se evalúan, salvo la exclusión desde la tarjeta (08/EVAL-FLUJO, «Vacantes de bolsa sin detalle»).
 4. **Tabla resumen:** la de `informe` (07/BUS-REGISTRO), donde las pendientes salen como «Falta el detalle», más la cobertura (si se cortó, por qué) y la comparación.
